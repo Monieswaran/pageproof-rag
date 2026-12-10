@@ -1,0 +1,19 @@
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+
+# Credentials and local data (Postgres data lives in a Docker volume, but guard bind-mount dirs)
+*.pem
+*.key
+credentials*.json
+pgdata/
+uploads/
