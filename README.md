@@ -1,0 +1,86 @@
+# ViralLens RAG — Chat With Your Documents
+
+A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
+
+> **Status:** Phase 1 (project scaffold) is complete. Authentication, document ingestion, embeddings, retrieval and chat are **not implemented yet**.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS v4, TypeScript |
+| Backend | Express 5, Node.js, TypeScript (ESM) |
+| Database | PostgreSQL 16 with the `pgvector` extension |
+| Tooling | pnpm workspaces, ESLint, strict TypeScript, Docker Compose |
+
+No LangChain or prebuilt RAG templates: the RAG pipeline will be written by hand.
+
+## Architecture
+
+```
+virallens-rag/
+├── apps/
+│   ├── web/          Next.js frontend (port 3000)
+│   └── api/          Express API (port 4000), talks to Postgres via `pg`
+├── db/init.sql       Runs on first DB start: enables pgvector
+├── docker-compose.yml   db + api + web
+└── tsconfig.base.json   Shared strict TypeScript settings
+```
+
+```
+Browser ──► web (Next.js :3000) ──► api (Express :4000) ──► Postgres + pgvector (:5432)
+```
+
+Current endpoints: `GET /health` returns `{"status":"ok","db":"ok"}` when the API can reach the database (503 otherwise).
+
+## Prerequisites
+
+- Node.js 22 or later
+- pnpm 12: `npm i -g pnpm@12.28.0`
+- Docker Desktop (running)
+
+## Local development setup
+
+```powershell
+# Windows PowerShell (on macOS/Linux use: cp .env.example .env)
+Copy-Item .env.example .env   # set POSTGRES_PASSWORD, and the same password in DATABASE_URL
+pnpm install
+pnpm db:up                    # start Postgres + pgvector in Docker
+pnpm dev                      # web on http://localhost:3000, API on http://localhost:4000
+```
+
+If port 5432 is already in use, change `POSTGRES_PORT` in `.env` and the port in `DATABASE_URL` to match.
+
+Other scripts (run from the repo root):
+
+| Command | What it does |
+|---|---|
+| `pnpm build` | Build both apps |
+| `pnpm lint` | ESLint both apps |
+| `pnpm typecheck` | `tsc --noEmit` in both apps |
+| `pnpm db:down` | Stop the Docker services |
+
+## Docker setup
+
+Run the whole stack (database, API and web) in containers:
+
+```powershell
+Copy-Item .env.example .env   # if not done already
+docker compose up --build
+```
+
+- Web: http://localhost:3000
+- API health: http://localhost:4000/health
+
+Stop with `docker compose down`. `docker compose down -v` also deletes the database volume. Don't run this and `pnpm dev` at the same time, since both use ports 3000 and 4000.
+
+## Implementation status
+
+- [x] pnpm monorepo, strict TypeScript, ESLint
+- [x] Next.js landing page with Tailwind
+- [x] Express API with a database-backed health check
+- [x] PostgreSQL 16 + pgvector via Docker Compose
+- [ ] User authentication
+- [ ] Document upload and ingestion
+- [ ] Embeddings and vector retrieval
+- [ ] Chat with sources
