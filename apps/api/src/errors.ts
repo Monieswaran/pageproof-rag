@@ -36,7 +36,11 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   if (isClientError(err)) {
     const message =
-      err.type === 'entity.parse.failed' ? 'Malformed JSON body' : err.message;
+      err.type === 'entity.parse.failed'
+        ? 'Malformed JSON body'
+        : err.type === 'entity.too.large'
+          ? 'File is larger than the 20 MB limit'
+          : err.message;
     res.status(err.status).json({ error: { message } });
     return;
   }
