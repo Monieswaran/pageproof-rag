@@ -1,7 +1,8 @@
 import { cookies } from 'next/headers';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { Wordmark } from '../wordmark';
+import { AppNav } from './app-nav';
 import { LogoutButton } from './logout-button';
 
 const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
@@ -27,25 +28,23 @@ export default async function ProtectedLayout({
   if (!user) redirect('/login');
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-5 py-6 sm:px-8">
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-[2rem] border-2 border-forest bg-white px-6 py-3">
-        <nav className="flex items-center gap-4 font-bold">
-          <span className="rounded-full bg-forest px-4 py-1 text-sm tracking-wide text-sun">
-            ViralLens
-          </span>
-          <Link href="/documents" className="text-teal hover:underline">
-            Documents
-          </Link>
-          <Link href="/chat" className="text-teal hover:underline">
-            Chat
-          </Link>
-        </nav>
-        <div className="flex items-center gap-3 text-sm">
-          <span className="text-forest/80">{user.email}</span>
-          <LogoutButton />
+    <div className="graph-paper-faint min-h-screen">
+      <header className="glass sticky top-0 z-10 border-b border-forest/15">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-10 gap-y-2 px-6 py-3 sm:h-16 sm:flex-nowrap sm:py-0">
+          <Wordmark href="/documents" />
+          {/* Below sm the nav drops to its own row so nothing gets squeezed */}
+          <div className="order-last w-full sm:order-none sm:w-auto">
+            <AppNav />
+          </div>
+          <div className="ml-auto flex items-center gap-4 text-sm">
+            <span className="hidden text-forest/75 md:inline">
+              {user.email}
+            </span>
+            <LogoutButton />
+          </div>
         </div>
       </header>
-      <main className="flex-1 py-8">{children}</main>
+      <main className="mx-auto max-w-6xl px-6 py-10 sm:py-12">{children}</main>
     </div>
   );
 }

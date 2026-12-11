@@ -1,40 +1,91 @@
 @import 'tailwindcss';
 
-/* Brand tokens. Each becomes a Tailwind utility: bg-forest, text-teal, border-paper... */
+/* Brand tokens. Each becomes a Tailwind utility: bg-forest, text-teal, border-paper...
+   Colour meanings are fixed: sun marks cited source text only, teal marks links,
+   focus and the current page, forest is ink and the primary action. */
 @theme inline {
-  --color-sun: #f3ed9e; /* pale yellow: highlights, badges */
-  --color-forest: #153a36; /* dark forest green: text, primary surfaces */
-  --color-teal: #297068; /* teal green: accents, links (6.1:1 on white) */
+  --color-sun: #f3ed9e;
+  --color-forest: #153a36;
+  --color-teal: #297068;
   --color-white: #ffffff;
-  --color-paper: #edece6; /* light gray: page background */
+  --color-paper: #edece6;
 
   --font-sans: var(--font-andika), ui-sans-serif, system-ui, sans-serif;
+
+  /* Sharp by default: panels are square, controls get a hairline of rounding. */
+  --radius-control: 2px;
+  --shadow-glass:
+    0 1px 0 rgb(21 58 54 / 0.06), 0 24px 48px -28px rgb(21 58 54 / 0.45);
 }
 
 @layer base {
   body {
     background-color: var(--color-paper);
     color: var(--color-forest);
-    /* Graph-paper grid: fine lines every 24px, a stronger line every 120px. */
-    background-image:
-      linear-gradient(rgb(41 112 104 / 0.14) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(41 112 104 / 0.14) 1px, transparent 1px),
-      linear-gradient(rgb(41 112 104 / 0.07) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(41 112 104 / 0.07) 1px, transparent 1px);
-    background-size:
-      120px 120px,
-      120px 120px,
-      24px 24px,
-      24px 24px;
-  }
-
-  ::selection {
-    background-color: var(--color-sun);
-    color: var(--color-forest);
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-teal);
+    outline: 2px solid var(--color-teal);
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Graph paper on a 24px module; the app shell uses the fainter version. */
+  .graph-paper,
+  .graph-paper-faint {
+    --grid-line: rgb(41 112 104 / 0.13);
+    background-image:
+      linear-gradient(var(--grid-line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  .graph-paper-faint {
+    --grid-line: rgb(41 112 104 / 0.06);
+  }
+
+  /* Frosted panel. Only where something sits behind it: sticky bars, the hero lens. */
+  .glass {
+    background-color: rgb(255 255 255 / 0.72);
+    -webkit-backdrop-filter: blur(14px) saturate(1.15);
+    backdrop-filter: blur(14px) saturate(1.15);
+  }
+
+  /* Cited source text: a highlighter stroke that sweeps in once. */
+  .source-highlight {
+    background-image: linear-gradient(var(--color-sun), var(--color-sun));
+    background-repeat: no-repeat;
+    background-size: 100% 100%;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    animation: highlight-sweep 900ms 500ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+
+@keyframes highlight-sweep {
+  from {
+    background-size: 0% 100%;
+  }
+}
+
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  .glass {
+    background-color: rgb(255 255 255 / 0.95);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background-color: var(--color-white);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source-highlight {
+    animation: none;
   }
 }
