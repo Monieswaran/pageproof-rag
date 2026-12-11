@@ -1,4 +1,4 @@
-FROM node:26-alpine AS base
+FROM node:26.15-alpine AS base
 RUN npm i -g pnpm@12.28.0
 WORKDIR /repo
 
@@ -9,12 +9,13 @@ RUN pnpm install --frozen-lockfile --filter @virallens/api...
 COPY apps/api apps/api
 RUN pnpm --filter @virallens/api build && pnpm deploy --filter @virallens/api --prod --legacy /out
 
-FROM node:26-alpine AS run
+FROM node:26.15-alpine AS run
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out/package.json ./
 COPY --from=build /out/node_modules node_modules
 COPY --from=build /repo/apps/api/dist dist
+COPY --from=build /repo/apps/api/migrations migrations
 USER node
 EXPOSE 4000
 CMD ["node", "dist/index.js"]

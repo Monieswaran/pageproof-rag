@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.28.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
@@ -12,6 +12,8 @@
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "test": "pnpm -r test",
+    "db:migrate": "pnpm --filter @virallens/api db:migrate",
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down"
   },

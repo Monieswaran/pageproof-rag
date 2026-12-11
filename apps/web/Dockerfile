@@ -1,4 +1,4 @@
-FROM node:26-alpine AS base
+FROM node:26.15-alpine AS base
 # Node 26 images ship without corepack
 RUN npm i -g pnpm@12.28.0
 WORKDIR /repo
@@ -12,7 +12,7 @@ ARG NEXT_PUBLIC_API_URL=http://localhost:4000
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @virallens/web build
 
-FROM node:26-alpine AS run
+FROM node:26.15-alpine AS run
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 WORKDIR /app
 COPY --from=build --chown=node:node /repo/apps/web/.next/standalone ./

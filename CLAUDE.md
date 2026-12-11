@@ -4,18 +4,27 @@ Take-home assignment. A pnpm monorepo:
 
 - `apps/web`: Next.js 16 (App Router), React 19, Tailwind CSS v4, TypeScript
 - `apps/api`: Express 5, Node.js, TypeScript (ESM, NodeNext), `pg` for Postgres
-- `db/init.sql`: runs once when the Postgres volume is created (enables `pgvector`)
-- `docker-compose.yml`: `db` (pgvector/pgvector:pg16), `api`, `web`
+- `apps/api/migrations/NNN_name.sql`: schema migrations, applied in order by `apps/api/src/migrate.ts` (on API start and via `pnpm db:migrate`). Never edit an applied migration (the runner checks checksums); add a new file.
+- `docker-compose.yml`: `db` (pgvector/pgvector:pg16, bound to 127.0.0.1), `api`, `web`
+
+## Database rules
+
+- Every user-owned table has `user_id`, and child tables reference their parent with a composite FK `(parent_id, user_id)`, so ownership cannot drift. Every query on user data filters by `user_id`.
+- Retrieval reads from the `active_chunks` view, never `chunks` directly, so inactive versions are never searched. The view's `c.*` column list is fixed when it is created: a migration that adds a column to `chunks` must also recreate the view.
+- Activate a version only with `SELECT activate_document_version(version_id, user_id)`: it is atomic and keeps the old version active unless the new one is `ready`.
+- Deleting a user, document or version cascades to everything under it. Message `citations` are JSON snapshots, so chat history survives document deletion.
 
 ## Commands (run from repo root)
 
-| Task                        | Command                                       |
-| --------------------------- | --------------------------------------------- |
-| Install                     | `pnpm install`                                |
-| DB only                     | `pnpm db:up` / `pnpm db:down`                 |
-| Dev (web + api, hot reload) | `pnpm dev` (needs the DB up and `.env`)       |
-| Build / lint / typecheck    | `pnpm build` / `pnpm lint` / `pnpm typecheck` |
-| Full stack in Docker        | `docker compose up --build`                   |
+| Task                                                             | Command                                       |
+| ---------------------------------------------------------------- | --------------------------------------------- |
+| Install                                                          | `pnpm install`                                |
+| DB only                                                          | `pnpm db:up` / `pnpm db:down`                 |
+| Dev (web + api, hot reload)                                      | `pnpm dev` (needs the DB up and `.env`)       |
+| Build / lint / typecheck                                         | `pnpm build` / `pnpm lint` / `pnpm typecheck` |
+| Migrate the dev DB                                               | `pnpm db:migrate`                             |
+| Integration tests (real Postgres, separate `<db>_test` database) | `pnpm test` (needs the DB up)                 |
+| Full stack in Docker                                             | `docker compose up --build`                   |
 
 Ports: web 3000, API 4000 (`GET /health` also checks the DB), Postgres 5432 (`POSTGRES_PORT`).
 
@@ -27,9 +36,10 @@ Ports: web 3000, API 4000 (`GET /health` also checks the DB), Postgres 5432 (`PO
 - Keep it simple: no extra layers, packages or abstractions until a feature needs them.
 - TypeScript is pinned to `~6.0` because typescript-eslint and eslint-config-next do not support TS 7 yet. ESLint is on 9 because the Next.js plugins do not support ESLint 10 yet.
 - The API loads `../../.env` with Node's `--env-file-if-exists`, so no dotenv.
-- Run `pnpm lint && pnpm typecheck && pnpm build` before calling work done.
+- Run `pnpm lint && pnpm typecheck && pnpm test && pnpm build` before calling work done.
 
 ## Status
 
 - Phase 1 (scaffold): done.
-- Later phases (auth, document ingestion, embeddings and retrieval, chat): not started.
+- Task 1 (database schema, migrations, integration tests): done.
+- Later tasks (auth, document ingestion, embeddings and retrieval, chat): not started.
