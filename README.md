@@ -75,17 +75,25 @@ Other scripts (run from the repo root):
 
 ## Docker setup
 
-Run the whole stack (database, API and web) in containers:
+Run the whole stack (database, API and web) in containers, with hot reload:
 
 ```powershell
 Copy-Item .env.example .env   # if not done already
-docker compose up --build
+docker compose up             # add -d to run in the background
 ```
 
 - Web: http://localhost:3000
 - API health, through the web proxy: http://localhost:3000/api/health
 
-Stop with `docker compose down`. `docker compose down -v` also deletes the database volume. Don't run this and `pnpm dev` at the same time, since both use port 3000.
+`docker compose up` merges `docker-compose.override.yml`, which runs the API with `tsx watch` and the web app with `next dev` from your source files. Saved changes restart the API or refresh the browser within a few seconds, with no rebuild. Dependencies are installed inside the containers, into Docker volumes, the first time and whenever `pnpm-lock.yaml` changes; the first start takes a minute or two.
+
+Stop with `docker compose down`. Your database is kept. `docker compose down -v` deletes it, along with the containers' installed packages. Don't run this and `pnpm dev` at the same time, since both use port 3000.
+
+Production builds ignore the override file:
+
+```powershell
+docker compose -f docker-compose.yml up --build
+```
 
 ## Implementation status
 
