@@ -4,13 +4,12 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../app.js';
 import { pool } from '../db.js';
 import { MAX_UPLOAD_BYTES } from '../modules/documents/documents.service.js';
+import { makePdf } from './pdf-fixture.js';
 
 afterAll(() => pool.end());
 beforeEach(() => pool.query('TRUNCATE users CASCADE'));
 
-const PDF = Buffer.from(
-  '%PDF-1.7\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n',
-);
+const PDF = makePdf([['Hello from page one']]);
 
 async function signupCookie(email: string): Promise<string> {
   const res = await request(app)
@@ -55,7 +54,9 @@ describe('upload', () => {
       title: 'Quarterly Résumé',
       filename: 'Quarterly Résumé.pdf',
       sizeBytes: PDF.length,
-      status: 'processing',
+      status: 'ready',
+      error: null,
+      pageCount: 1,
       createdAt: expect.any(String),
     });
 
@@ -70,7 +71,7 @@ describe('upload', () => {
     expect(rows[0].file_data.equals(PDF)).toBe(true);
     expect(rows[0].sha256).toBe(createHash('sha256').update(PDF).digest('hex'));
     expect(rows[0].version_number).toBe(1);
-    expect(rows[0].is_active).toBe(false); // nothing is searchable until processing exists
+    expect(rows[0].is_active).toBe(false); // nothing is searchable until chunks and embeddings exist
     expect(rows[0].email).toBe('ada@example.com');
   });
 
@@ -156,8 +157,10 @@ describe('library', () => {
     for (const doc of res.body.documents)
       expect(Object.keys(doc).sort()).toEqual([
         'createdAt',
+        'error',
         'filename',
         'id',
+        'pageCount',
         'sizeBytes',
         'status',
         'title',
@@ -183,5 +186,135 @@ describe('library', () => {
     expect(bobDocs.map((d: { filename: string }) => d.filename)).toEqual([
       'bob-private.pdf',
     ]);
+  });
+});
+
+const pagesOf = async (documentId: string) =>
+  (
+    await pool.query<{ page_number: number; content: string; user_id: string }>(
+      `SELECT page_number, content, user_id FROM document_pages
+       WHERE document_id = $1 ORDER BY page_number`,
+      [documentId],
+    )
+  ).rows;
+
+const versionOf = async (documentId: string) =>
+  (
+    await pool.query(
+      `SELECT status, error, page_count, sha256, file_data FROM document_versions
+       WHERE document_id = $1`,
+      [documentId],
+    )
+  ).rows[0];
+
+describe('page-aware parsing', () => {
+  it('stores each page’s text separately, numbered from 1, and marks the version ready', async () => {
+    const cookie = await signupCookie('ada@example.com');
+    const pdf = makePdf([
+      ['Alpha introduction', 'continues here'],
+      null, // a page with no text keeps its number
+      ['Gamma conclusion'],
+    ]);
+    const res = await upload(cookie, pdf, 'three-pages.pdf');
+    expect(res.status).toBe(201);
+    expect(res.body.document).toMatchObject({
+      status: 'ready',
+      error: null,
+      pageCount: 3,
+    });
+
+    const pages = await pagesOf(res.body.document.id);
+    expect(pages.map((p) => [p.page_number, p.content])).toEqual([
+      [1, 'Alpha introduction\ncontinues here'],
+      [2, ''],
+      [3, 'Gamma conclusion'],
+    ]);
+    // No text bleeds across a page boundary
+    expect(pages[0]?.content).not.toContain('Gamma');
+    expect(pages[2]?.content).not.toContain('Alpha');
+
+    const version = await versionOf(res.body.document.id);
+    expect(version.status).toBe('ready');
+    expect(version.page_count).toBe(3);
+    expect(version.file_data.equals(pdf)).toBe(true);
+  });
+
+  it.each([
+    [
+      'a malformed PDF',
+      Buffer.from(`%PDF-1.7\n${'not really a pdf '.repeat(20)}`),
+      /could not be read/,
+    ],
+    [
+      'a truncated PDF',
+      makePdf([['Alpha'], ['Beta']]).subarray(0, 300),
+      /could not be read/,
+    ],
+    [
+      'a PDF with no extractable text',
+      makePdf([null, null]),
+      /no extractable text/,
+    ],
+  ])(
+    'marks %s failed, keeps the original file and stores no pages',
+    async (_label, pdf, reason) => {
+      const cookie = await signupCookie('ada@example.com');
+      const res = await upload(cookie, pdf, 'broken.pdf');
+      expect(res.status).toBe(201);
+      expect(res.body.document).toMatchObject({
+        status: 'failed',
+        pageCount: null,
+      });
+      expect(res.body.document.error).toMatch(reason);
+
+      const version = await versionOf(res.body.document.id);
+      expect(version.status).toBe('failed');
+      expect(version.error).toMatch(reason);
+      expect(version.page_count).toBeNull();
+      expect(version.file_data.equals(pdf)).toBe(true);
+      expect(version.sha256).toBe(
+        createHash('sha256').update(pdf).digest('hex'),
+      );
+      expect(await pagesOf(res.body.document.id)).toEqual([]);
+
+      const [listed] = (await list(cookie)).body.documents;
+      expect(listed).toMatchObject({ status: 'failed', error: version.error });
+    },
+  );
+
+  it('keeps pages with their owner and cannot attach pages to another user’s version', async () => {
+    const ada = await signupCookie('ada@example.com');
+    const bob = await signupCookie('bob@example.com');
+    const adaDoc = (await upload(ada, makePdf([['Ada secret']]))).body.document;
+    const bobDoc = (await upload(bob, makePdf([['Bob notes']]))).body.document;
+
+    const adaPages = await pagesOf(adaDoc.id);
+    const bobPages = await pagesOf(bobDoc.id);
+    expect(adaPages.map((p) => p.content)).toEqual(['Ada secret']);
+    expect(bobPages.map((p) => p.content)).toEqual(['Bob notes']);
+    expect(adaPages[0]?.user_id).not.toBe(bobPages[0]?.user_id);
+
+    // The composite FK refuses a page whose owner differs from its version's
+    await expect(
+      pool.query(
+        `INSERT INTO document_pages (version_id, document_id, user_id, page_number, content)
+         SELECT v.id, v.document_id, $2, 2, 'injected'
+         FROM document_versions v WHERE v.document_id = $1`,
+        [adaDoc.id, bobPages[0]?.user_id],
+      ),
+    ).rejects.toThrow(/foreign key/);
+
+    expect(
+      (await list(bob)).body.documents.map((d: { id: string }) => d.id),
+    ).toEqual([bobDoc.id]);
+  });
+
+  it('deleting a document removes its pages', async () => {
+    const cookie = await signupCookie('ada@example.com');
+    const { id } = (await upload(cookie, makePdf([['One'], ['Two']]))).body
+      .document;
+    expect(await pagesOf(id)).toHaveLength(2);
+    await pool.query('DELETE FROM documents WHERE id = $1', [id]);
+    expect(await pagesOf(id)).toEqual([]);
   });
 });

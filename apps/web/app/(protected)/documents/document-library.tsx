@@ -12,6 +12,9 @@ type DocumentSummary = {
   filename: string;
   sizeBytes: number;
   status: 'processing' | 'ready' | 'failed';
+  /** Why processing failed; null otherwise. */
+  error: string | null;
+  pageCount: number | null;
   createdAt: string;
 };
 
@@ -32,8 +35,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 });
 
 const statusLabel = {
-  processing: 'Uploaded',
-  ready: 'Ready',
+  processing: 'Processing',
+  ready: 'Processed',
   failed: 'Failed',
 } as const;
 
@@ -54,7 +57,11 @@ function checkFile(file: File): string | null {
 function uploadFile(
   file: File,
   onProgress: (fraction: number) => void,
-): Promise<{ status: number; message: string | null }> {
+): Promise<{
+  status: number;
+  message: string | null;
+  document?: DocumentSummary;
+}> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', '/api/documents');
@@ -65,7 +72,12 @@ function uploadFile(
       if (e.lengthComputable) onProgress(e.loaded / e.total);
     };
     xhr.onload = () => {
-      if (xhr.status === 201) return resolve({ status: 201, message: null });
+      if (xhr.status === 201) {
+        const { document } = JSON.parse(xhr.responseText) as {
+          document: DocumentSummary;
+        };
+        return resolve({ status: 201, message: null, document });
+      }
       let message = 'Upload failed. Try again.';
       try {
         message =
@@ -118,11 +130,16 @@ export function DocumentLibrary() {
     if (invalid) return;
 
     setProgress(0);
-    const { status, message } = await uploadFile(file, setProgress);
+    const { status, message, document } = await uploadFile(file, setProgress);
     setProgress(null);
     if (status === 401) return router.replace('/login');
     if (message) return setError(message);
-    setNotice(`“${file.name}” uploaded.`);
+    // The file is stored either way; failed means its text could not be extracted.
+    if (document?.status === 'failed')
+      setError(
+        `“${file.name}” was uploaded but could not be processed. ${document.error ?? ''}`.trim(),
+      );
+    else setNotice(`“${file.name}” uploaded and processed.`);
     await load();
   }
 
@@ -172,7 +189,7 @@ export function DocumentLibrary() {
                 className="h-2 w-full max-w-sm appearance-none overflow-hidden [&::-moz-progress-bar]:bg-teal [&::-webkit-progress-bar]:bg-forest/10 [&::-webkit-progress-value]:bg-teal"
               />
               <span className="text-sm tabular-nums text-forest/75">
-                {percent < 100 ? `${percent}%` : 'Saving…'}
+                {percent < 100 ? `${percent}%` : 'Processing…'}
               </span>
             </div>
           )}
@@ -257,9 +274,19 @@ function LibraryBody({
           key={doc.id}
           className="flex flex-col gap-1 px-6 py-4 sm:flex-row sm:items-center sm:gap-6"
         >
-          <span className="min-w-0 flex-1 font-bold wrap-break-word">
-            {doc.filename}
+          <span className="min-w-0 flex-1 wrap-break-word">
+            <span className="font-bold">{doc.filename}</span>
+            {doc.status === 'failed' && doc.error && (
+              <span className="mt-0.5 block text-sm text-red-800">
+                {doc.error}
+              </span>
+            )}
           </span>
+          {doc.pageCount !== null && (
+            <span className="text-sm text-forest/75 tabular-nums">
+              {doc.pageCount} {doc.pageCount === 1 ? 'page' : 'pages'}
+            </span>
+          )}
           <span className="text-sm text-forest/75 tabular-nums">
             {formatSize(doc.sizeBytes)}
           </span>
@@ -269,7 +296,9 @@ function LibraryBody({
           >
             {dateFormat.format(new Date(doc.createdAt))}
           </time>
-          <span className="text-sm font-bold text-teal">
+          <span
+            className={`text-sm font-bold ${doc.status === 'failed' ? 'text-red-800' : 'text-teal'}`}
+          >
             {statusLabel[doc.status]}
           </span>
         </li>
