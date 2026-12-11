@@ -2,7 +2,7 @@
 
 A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
 
-> **Status:** the project scaffold and the database schema (Task 1) are complete. Authentication, document ingestion, embeddings, retrieval and chat are **not implemented yet**.
+> **Status:** the project scaffold, database schema and authentication are complete. Document ingestion, embeddings, retrieval and chat are **not implemented yet**.
 
 ## Tech stack
 
@@ -28,10 +28,20 @@ virallens-rag/
 ```
 
 ```
-Browser ──► web (Next.js :3000) ──► api (Express :4000) ──► Postgres + pgvector (:5432)
+Browser ──► web (Next.js :3000) ──/api/*──► api (Express :4000) ──► Postgres + pgvector (:5432)
 ```
 
-Current endpoints: `GET /health` returns `{"status":"ok","db":"ok"}` when the API can reach the database (503 otherwise).
+The browser only talks to the web app: `/api/*` is forwarded to the API on the server side, so the session cookie stays same-origin (no CORS). In Docker the API has no published port.
+
+| Endpoint            | What it does                                                                    |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `GET /health`       | `{"status":"ok","db":"ok"}` when the API can reach the database (503 otherwise) |
+| `POST /auth/signup` | `{ email, password }` (8–72 bytes): creates the user and starts a session (201) |
+| `POST /auth/login`  | `{ email, password }`: starts a session; 401 "Invalid email or password"        |
+| `POST /auth/logout` | Clears the session cookie (204)                                                 |
+| `GET /auth/me`      | The signed-in user, or 401                                                      |
+
+Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are rate-limited per email.
 
 ## Prerequisites
 
@@ -43,7 +53,7 @@ Current endpoints: `GET /health` returns `{"status":"ok","db":"ok"}` when the AP
 
 ```powershell
 # Windows PowerShell (on macOS/Linux use: cp .env.example .env)
-Copy-Item .env.example .env   # set POSTGRES_PASSWORD, and the same password in DATABASE_URL
+Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL) and JWT_SECRET
 pnpm install
 pnpm db:up                    # start Postgres + pgvector in Docker
 pnpm db:migrate               # create the schema (the API also does this on start)
@@ -73,9 +83,9 @@ docker compose up --build
 ```
 
 - Web: http://localhost:3000
-- API health: http://localhost:4000/health
+- API health, through the web proxy: http://localhost:3000/api/health
 
-Stop with `docker compose down`. `docker compose down -v` also deletes the database volume. Don't run this and `pnpm dev` at the same time, since both use ports 3000 and 4000.
+Stop with `docker compose down`. `docker compose down -v` also deletes the database volume. Don't run this and `pnpm dev` at the same time, since both use port 3000.
 
 ## Implementation status
 
@@ -84,7 +94,7 @@ Stop with `docker compose down`. `docker compose down -v` also deletes the datab
 - [x] Express API with a database-backed health check
 - [x] PostgreSQL 16 + pgvector via Docker Compose
 - [x] Database schema with migrations, per-user ownership, document versions, cascading deletes and integration tests
-- [ ] User authentication
+- [x] User authentication (email and password, JWT session cookie, protected pages, integration tests)
 - [ ] Document upload and ingestion
 - [ ] Embeddings and vector retrieval
 - [ ] Chat with sources

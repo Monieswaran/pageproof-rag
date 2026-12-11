@@ -14,6 +14,16 @@ Take-home assignment. A pnpm monorepo:
 - Activate a version only with `SELECT activate_document_version(version_id, user_id)`: it is atomic and keeps the old version active unless the new one is `ready`.
 - Deleting a user, document or version cascades to everything under it. Message `citations` are JSON snapshots, so chat history survives document deletion.
 
+## Auth rules
+
+- Backend features live in `apps/api/src/modules/<feature>/` as `<feature>.routes.ts` (HTTP), `.service.ts` (logic), `.repository.ts` (SQL). No base classes or DI.
+- Every user-data route uses `requireAuth` (`src/middleware/require-auth.ts`) and filters by `req.user.id`. It verifies the JWT only; `GET /auth/me` also checks the user still exists.
+- Session: HS256 JWT from `jose` in the httpOnly, SameSite=Lax `session` cookie. `Secure` only when `COOKIE_SECURE=true`.
+- The browser only calls same-origin `/api/*`, which `next.config.ts` rewrites to `API_URL`. Docker publishes no API port. No CORS, no CSRF tokens.
+- That rewrite passes the client's `X-Forwarded-For` through unchanged and adds no client IP, so `trust proxy` stays off and rate limits are keyed by email, not IP.
+- Throw `HttpError(status, message)` for client-facing errors. `errorHandler` (`src/errors.ts`) maps Zod errors to 400 and hides everything else behind a 500.
+- Frontend: `proxy.ts` only checks the cookie exists; `app/(protected)/layout.tsx` verifies it with `/auth/me`. Put pages that need a user under `app/(protected)/`.
+
 ## Commands (run from repo root)
 
 | Task                                                             | Command                                       |
@@ -26,7 +36,7 @@ Take-home assignment. A pnpm monorepo:
 | Integration tests (real Postgres, separate `<db>_test` database) | `pnpm test` (needs the DB up)                 |
 | Full stack in Docker                                             | `docker compose up --build`                   |
 
-Ports: web 3000, API 4000 (`GET /health` also checks the DB), Postgres 5432 (`POSTGRES_PORT`).
+Ports: web 3000, API 4000 (`GET /health` also checks the DB; not published in Docker), Postgres 5432 (`POSTGRES_PORT`).
 
 ## Rules
 
@@ -42,4 +52,5 @@ Ports: web 3000, API 4000 (`GET /health` also checks the DB), Postgres 5432 (`PO
 
 - Phase 1 (scaffold): done.
 - Task 1 (database schema, migrations, integration tests): done.
-- Later tasks (auth, document ingestion, embeddings and retrieval, chat): not started.
+- Issue #1 (authentication): done.
+- Later tasks (document ingestion, embeddings and retrieval, chat): not started.
