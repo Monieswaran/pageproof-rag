@@ -1,6 +1,15 @@
 import type { Metadata } from 'next';
+import { Andika } from 'next/font/google';
 import type { ReactNode } from 'react';
 import './globals.css';
+
+// Self-hosted at build time by next/font: no request to Google from the browser.
+const andika = Andika({
+  subsets: ['latin'],
+  weight: ['400', '700'],
+  variable: '--font-andika',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'ViralLens — Chat With Your Documents',
@@ -9,10 +18,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
-        {children}
-      </body>
+    <html lang="en" className={andika.variable}>
+      <body className="min-h-screen font-sans antialiased">{children}</body>
     </html>
   );
 }
