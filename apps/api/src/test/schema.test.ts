@@ -91,6 +91,7 @@ describe('migrations', () => {
     expect(rows.map((r: { name: string }) => r.name)).toEqual([
       '001_extensions.sql',
       '002_core_schema.sql',
+      '003_document_pages.sql',
     ]);
   });
 
@@ -325,6 +326,7 @@ describe('cascading deletion', () => {
     for (const table of [
       'documents',
       'document_versions',
+      'document_pages',
       'chunks',
       'chats',
       'messages',
