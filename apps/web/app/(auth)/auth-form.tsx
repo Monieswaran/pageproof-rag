@@ -3,10 +3,12 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type SubmitEvent } from 'react';
+import { Wordmark } from '../wordmark';
 
 const copy = {
   login: {
     title: 'Welcome back',
+    lead: 'Log in to your document library.',
     submit: 'Log in',
     pending: 'Logging in…',
     switchText: 'New here?',
@@ -14,6 +16,7 @@ const copy = {
   },
   signup: {
     title: 'Create your account',
+    lead: 'Start a library you can ask questions of.',
     submit: 'Sign up',
     pending: 'Creating account…',
     switchText: 'Already have an account?',
@@ -57,73 +60,82 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-5 py-16">
-      <section className="rounded-[2rem] border-2 border-forest bg-white p-8 shadow-[6px_6px_0_0_var(--color-forest)]">
-        <Link
-          href="/"
-          className="inline-block rounded-full bg-forest px-4 py-1 text-sm font-bold tracking-wide text-sun"
-        >
-          ViralLens
-        </Link>
-        <h1 className="mt-6 text-3xl font-bold">{text.title}</h1>
+    <div className="graph-paper min-h-screen">
+      <header className="mx-auto flex h-16 max-w-6xl items-center px-6">
+        <Wordmark />
+      </header>
 
-        <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-4">
-          <label className="flex flex-col gap-1 font-bold">
-            Email
-            <input
-              name="email"
-              type="email"
-              required
-              autoComplete="email"
-              className="rounded-2xl border-2 border-forest/30 bg-paper px-4 py-3 font-normal focus:border-teal"
-            />
-          </label>
-          <label className="flex flex-col gap-1 font-bold">
-            Password
-            <input
-              name="password"
-              type="password"
-              required
-              minLength={mode === 'signup' ? 8 : undefined}
-              autoComplete={
-                mode === 'signup' ? 'new-password' : 'current-password'
+      <main className="mx-auto max-w-[27rem] px-6 pt-8 pb-20 sm:pt-16">
+        <section className="glass border border-forest/25 p-8 shadow-glass">
+          <h1 className="text-3xl leading-tight font-bold tracking-[-0.015em]">
+            {text.title}
+          </h1>
+          <p className="mt-2 text-forest/75">{text.lead}</p>
+
+          <form onSubmit={onSubmit} className="mt-7 flex flex-col gap-5">
+            <label className="flex flex-col gap-1.5 text-sm font-bold">
+              Email
+              <input
+                name="email"
+                type="email"
+                required
+                autoComplete="email"
+                className="rounded-control border border-forest bg-white px-3.5 py-2.5 text-base font-normal"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5 text-sm font-bold">
+              Password
+              <input
+                name="password"
+                type="password"
+                required
+                minLength={mode === 'signup' ? 8 : undefined}
+                autoComplete={
+                  mode === 'signup' ? 'new-password' : 'current-password'
+                }
+                aria-describedby={
+                  mode === 'signup' ? 'password-hint' : undefined
+                }
+                className="rounded-control border border-forest bg-white px-3.5 py-2.5 text-base font-normal"
+              />
+              {mode === 'signup' && (
+                <span id="password-hint" className="font-normal text-forest/75">
+                  At least 8 characters.
+                </span>
+              )}
+            </label>
+
+            <p
+              role="alert"
+              className={
+                error
+                  ? 'border-l-2 border-red-700 pl-3 text-sm font-bold text-red-800'
+                  : 'sr-only'
               }
-              aria-describedby={mode === 'signup' ? 'password-hint' : undefined}
-              className="rounded-2xl border-2 border-forest/30 bg-paper px-4 py-3 font-normal focus:border-teal"
-            />
-            {mode === 'signup' && (
-              <span
-                id="password-hint"
-                className="text-sm font-normal text-forest/70"
-              >
-                At least 8 characters.
-              </span>
-            )}
-          </label>
+            >
+              {error}
+            </p>
 
-          <p role="alert" className="min-h-6 text-sm font-bold text-red-700">
-            {error}
-          </p>
-
-          <button
-            type="submit"
-            disabled={pending}
-            className="rounded-2xl bg-forest px-5 py-3 font-bold text-sun transition hover:bg-teal disabled:opacity-60"
-          >
-            {pending ? text.pending : text.submit}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={pending}
+              className="mt-1 rounded-control bg-forest px-5 py-3 font-bold text-white hover:bg-teal disabled:opacity-60"
+            >
+              {pending ? text.pending : text.submit}
+            </button>
+          </form>
+        </section>
 
         <p className="mt-6 text-sm">
           {text.switchText}{' '}
           <Link
             href={text.switchLink.href}
-            className="font-bold text-teal underline"
+            className="font-bold text-teal underline underline-offset-2"
           >
             {text.switchLink.label}
           </Link>
         </p>
-      </section>
-    </main>
+      </main>
+    </div>
   );
 }
