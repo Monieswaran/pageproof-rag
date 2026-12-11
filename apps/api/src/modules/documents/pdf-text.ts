@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { detectTables, type TableScan } from './pdf-tables.js';
 
 const pdfjsDir = createRequire(import.meta.url)
   .resolve('pdfjs-dist/package.json')
@@ -11,11 +12,14 @@ export class PdfTextError extends Error {}
 /**
  * Extracts each page's text, in page order: element i is page i + 1 (the
  * physical page index, not a printed page label). Empty pages are kept as ''
- * so page numbers and boundaries stay intact.
+ * so page numbers and boundaries stay intact. Tables are found from the same
+ * text items, so the PDF is parsed once.
  */
 // shortcut: pdf.js runs on the API's main thread, so a large PDF blocks other
 // requests while it parses; move this into worker_threads if that starts to matter.
-export async function extractPdfPages(data: Buffer): Promise<string[]> {
+export async function extractPdfPages(
+  data: Buffer,
+): Promise<{ pages: string[]; tables: TableScan }> {
   const task = getDocument({
     data: new Uint8Array(data), // a copy: pdf.js may take ownership of what it is given
     disableFontFace: true,
@@ -34,6 +38,7 @@ export async function extractPdfPages(data: Buffer): Promise<string[]> {
     }
 
     const pages: string[] = [];
+    const tables: TableScan = { tables: [], warnings: [] };
     for (let n = 1; n <= pdf.numPages; n++) {
       let text = '';
       try {
@@ -41,6 +46,7 @@ export async function extractPdfPages(data: Buffer): Promise<string[]> {
         const content = await page.getTextContent();
         for (const item of content.items)
           if ('str' in item) text += item.str + (item.hasEOL ? '\n' : '');
+        scanTables(n, content.items, tables);
         page.cleanup();
       } catch {
         throw new PdfTextError(`Page ${n} of the PDF could not be read`);
@@ -52,7 +58,7 @@ export async function extractPdfPages(data: Buffer): Promise<string[]> {
       throw new PdfTextError(
         'The PDF has no extractable text (scanned PDFs are not supported yet)',
       );
-    return pages;
+    return { pages, tables };
   } finally {
     await task.destroy();
   }
@@ -68,4 +74,20 @@ function normalize(text: string): string {
       .replace(/\n{3,}/g, '\n\n')
       .trim()
   );
+}
+
+/** Tables only enrich the page text: a detector error is a warning, never a failed page. */
+function scanTables(
+  pageNumber: number,
+  items: Parameters<typeof detectTables>[1],
+  into: TableScan,
+): void {
+  try {
+    const found = detectTables(pageNumber, items);
+    into.tables.push(...found.tables);
+    into.warnings.push(...found.warnings);
+  } catch (err) {
+    console.error(err);
+    into.warnings.push(`Page ${pageNumber} could not be scanned for tables`);
+  }
 }

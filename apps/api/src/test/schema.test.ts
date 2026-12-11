@@ -92,6 +92,7 @@ describe('migrations', () => {
       '001_extensions.sql',
       '002_core_schema.sql',
       '003_document_pages.sql',
+      '004_document_tables.sql',
     ]);
   });
 

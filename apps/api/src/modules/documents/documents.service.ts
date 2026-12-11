@@ -60,8 +60,8 @@ async function processVersion(
   document: DocumentSummary,
 ): Promise<DocumentSummary> {
   try {
-    const pages = await extractPdfPages(data);
-    await saveVersionPages(userId, versionId, pages);
+    const { pages, tables } = await extractPdfPages(data);
+    await saveVersionPages(userId, versionId, pages, tables);
     return {
       ...document,
       status: 'ready',

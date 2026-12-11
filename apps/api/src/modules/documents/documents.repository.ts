@@ -1,4 +1,6 @@
+import type pg from 'pg';
 import { pool } from '../../db.js';
+import type { PageTable, TableScan } from './pdf-tables.js';
 
 /** List/upload metadata. Never includes file_data. */
 export type DocumentSummary = {
@@ -59,14 +61,16 @@ export async function listDocuments(
 }
 
 /**
- * Stores every page and marks the version 'ready' in one transaction, so a
- * version is never 'ready' without its pages, nor left with some of them.
+ * Stores every page and every table and marks the version 'ready' in one
+ * transaction, so a version is never 'ready' without its pages and tables,
+ * nor left with some of them.
  * Pages are sent as two arrays: one statement whatever the page count.
  */
 export async function saveVersionPages(
   userId: string,
   versionId: string,
   pages: string[],
+  tables: TableScan,
 ): Promise<void> {
   const client = await pool.connect();
   try {
@@ -79,6 +83,7 @@ export async function saveVersionPages(
        WHERE v.id = $1 AND v.user_id = $2`,
       [versionId, userId, pages.map((_, i) => i + 1), pages],
     );
+    await saveVersionTables(userId, versionId, tables, client);
     const { rowCount } = await client.query(
       `UPDATE document_versions SET status = 'ready', error = NULL, page_count = $3
        WHERE id = $1 AND user_id = $2 AND status = 'processing'`,
@@ -105,4 +110,50 @@ export async function markVersionFailed(
      WHERE id = $1 AND user_id = $2 AND status = 'processing'`,
     [versionId, userId, error],
   );
+}
+
+/**
+ * Stores a version's tables and table warnings in one statement, so it is
+ * atomic on its own and can also run inside a caller's transaction (`db`).
+ * Throws if the version does not belong to the user.
+ */
+export async function saveVersionTables(
+  userId: string,
+  versionId: string,
+  scan: TableScan,
+  db: pg.Pool | pg.PoolClient = pool,
+): Promise<void> {
+  const { rowCount } = await db.query(
+    `WITH v AS (
+       SELECT id, document_id, user_id FROM document_versions
+       WHERE id = $1 AND user_id = $2
+     ), t AS (
+       INSERT INTO document_tables
+         (version_id, document_id, user_id, page_number, table_index, headers, data_rows, summary)
+       SELECT v.id, v.document_id, v.user_id, t."pageNumber", t."tableIndex", t.headers, t.rows, t.summary
+       FROM v, jsonb_to_recordset($3::jsonb)
+         AS t ("pageNumber" int, "tableIndex" int, headers jsonb, rows jsonb, summary text)
+     )
+     UPDATE document_versions SET table_warnings = $4
+     WHERE id = (SELECT id FROM v)`,
+    [versionId, userId, JSON.stringify(scan.tables), scan.warnings],
+  );
+  if (rowCount !== 1)
+    throw new Error(`Version ${versionId} not found for user`);
+}
+
+/** The tables of one of the user's versions, in page order. */
+export async function listVersionTables(
+  userId: string,
+  versionId: string,
+): Promise<PageTable[]> {
+  const { rows } = await pool.query<PageTable>(
+    `SELECT page_number AS "pageNumber", table_index AS "tableIndex",
+       headers, data_rows AS rows, summary
+     FROM document_tables
+     WHERE version_id = $1 AND user_id = $2
+     ORDER BY page_number, table_index`,
+    [versionId, userId],
+  );
+  return rows;
 }
