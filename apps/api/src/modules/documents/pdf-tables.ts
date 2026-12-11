@@ -1,5 +1,3 @@
-import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-
 /** The fields of a pdf.js TextItem this module reads (pdf.js also yields marked-content items, which have no `str`). */
 export type TextRun = {
   str: string;
@@ -181,37 +179,4 @@ export function summarizeTable(table: Omit<PageTable, 'summary'>): string {
     );
   }
   return parts.join(' ');
-}
-
-/**
- * Scans every page of a PDF for tables. A page that cannot be read adds a
- * warning instead of failing the scan: tables enrich the page text, they are
- * not required for the document to be usable.
- */
-// shortcut: parses the PDF a second time, apart from extractPdfPages (Issue #4);
-// once that is merged, call detectTables(n, content.items) from its page loop instead.
-export async function extractPdfTables(data: Buffer): Promise<TableScan> {
-  const task = getDocument({
-    data: new Uint8Array(data), // a copy: pdf.js may take ownership of what it is given
-    disableFontFace: true,
-    verbosity: 0,
-  });
-  try {
-    const pdf = await task.promise;
-    const scan: TableScan = { tables: [], warnings: [] };
-    for (let n = 1; n <= pdf.numPages; n++) {
-      try {
-        const page = await pdf.getPage(n);
-        const found = detectTables(n, (await page.getTextContent()).items);
-        page.cleanup();
-        scan.tables.push(...found.tables);
-        scan.warnings.push(...found.warnings);
-      } catch {
-        scan.warnings.push(`Page ${n} could not be scanned for tables`);
-      }
-    }
-    return scan;
-  } finally {
-    await task.destroy();
-  }
 }

@@ -11,8 +11,9 @@ Take-home assignment. A pnpm monorepo:
 
 - Every user-owned table has `user_id`, and child tables reference their parent with a composite FK `(parent_id, user_id)`, so ownership cannot drift. Every query on user data filters by `user_id`.
 - Retrieval reads from the `active_chunks` view, never `chunks` directly, so inactive versions are never searched. The view's `c.*` column list is fixed when it is created: a migration that adds a column to `chunks` must also recreate the view.
-- Activate a version only with `SELECT activate_document_version(version_id, user_id)`: it is atomic and keeps the old version active unless the new one is `ready`.
-- Tables found in a PDF live in `document_tables` (per version and physical page: `headers` JSON array, `data_rows` JSON array of rows aligned to them, generated `summary`). Regions that look tabular but do not fit one column grid are not stored; a note goes into `document_versions.table_warnings` and their text stays in the page text. Table extraction never sets `ready` or `failed`.
+- Activate a version only with `SELECT activate_document_version(version_id, user_id)`: it is atomic and keeps the old version active unless the new one is `ready`. Nothing activates versions yet: `ready` currently means "pages extracted". The chunking/embedding task owns activation and moves `ready` to after embedding, so a parsed-only version never hides an embedded one.
+- Extracted text lives in `document_pages` (one row per physical page, 1-based, empty pages kept as `''`), written in the same transaction that sets the version `ready`. A `failed` version has an `error` message and no pages.
+- Tables found in a PDF live in `document_tables` (per version and physical page: `headers` JSON array, `data_rows` JSON array of rows aligned to them, generated `summary`), written by `saveVersionTables` inside the same transaction as the pages, before `ready` is set. Regions that look tabular but do not fit one column grid are not stored: a note goes into `document_versions.table_warnings` and their text stays in the page text. Table detection never fails a version; a storage error rolls back pages and tables together and the version is marked `failed`.
 - Deleting a user, document or version cascades to everything under it. Message `citations` are JSON snapshots, so chat history survives document deletion.
 
 ## Auth rules
@@ -58,5 +59,6 @@ Docker dev (`docker-compose.override.yml`): each container mounts only the root 
 - Task 1 (database schema, migrations, integration tests): done.
 - Issue #1 (authentication): done.
 - Issue #3 (PDF upload and document library): done. `POST /documents` takes the raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`, max 20 MB, `%PDF-` signature checked) and stores it as version 1 with status `processing`; `GET /documents` lists metadata only. `next.config.ts` raises `experimental.proxyClientMaxBodySize` to 21 MB, because Next cuts proxied bodies at 10 MB.
-- Issue #5 (tables): table detection from pdf.js text positions (`src/modules/documents/pdf-tables.ts`), stored by `saveVersionTables` (one statement; takes a transaction client). It runs best-effort on upload, separate from page parsing, until it is called inside Issue #4's `saveVersionPages` transaction.
-- Later tasks (PDF parsing and chunking, embeddings and retrieval, chat): not started.
+- Issue #4 (page-aware PDF parsing): done. Upload parses the PDF in the request with `pdfjs-dist` (`src/modules/documents/pdf-text.ts`), then stores pages and sets `ready`, or sets `failed` with a user-safe `error` (damaged, password-protected, no extractable text). Test PDFs are built by `src/test/pdf-fixture.ts`.
+- Issue #5 (tables): `extractPdfPages` also runs `detectTables` (`src/modules/documents/pdf-tables.ts`) on each page's pdf.js text items, so the PDF is parsed once. Test PDFs with positioned text (tables) are built by `src/test/table-pdf-fixture.ts`.
+- Later tasks (chunking, embeddings and retrieval, chat): not started.

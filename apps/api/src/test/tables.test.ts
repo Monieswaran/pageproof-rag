@@ -3,14 +3,16 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from '../app.js';
 import { pool } from '../db.js';
 import {
+  insertDocument,
   listVersionTables,
+  saveVersionPages,
   saveVersionTables,
 } from '../modules/documents/documents.repository.js';
 import {
   detectTables,
-  extractPdfTables,
   summarizeTable,
 } from '../modules/documents/pdf-tables.js';
+import { extractPdfPages } from '../modules/documents/pdf-text.js';
 import {
   grid,
   makePositionedPdf,
@@ -45,7 +47,7 @@ describe('table detection', () => {
       prose(),
       [...prose(), ...SALES, { text: 'Totals are unaudited.', x: 72, y: 600 }],
     ]);
-    const { tables, warnings } = await extractPdfTables(pdf);
+    const { tables, warnings } = await scanTables(pdf);
 
     expect(warnings).toEqual([]);
     expect(tables).toHaveLength(1);
@@ -72,7 +74,7 @@ describe('table detection', () => {
         { columns },
       ),
     ]);
-    const [table] = (await extractPdfTables(pdf)).tables;
+    const [table] = (await scanTables(pdf)).tables;
     expect(table?.rows).toEqual([
       ['Audit', '', 'March'],
       ['Budget', 'Finance', ''],
@@ -94,7 +96,7 @@ describe('table detection', () => {
         row(668, ['Team', '25', '$40']),
       ].join('\n'),
     ]);
-    const [table] = (await extractPdfTables(pdf)).tables;
+    const [table] = (await scanTables(pdf)).tables;
     expect(table?.headers).toEqual(['Plan', 'Seats', 'Price']);
     expect(table?.rows).toEqual([
       ['Basic', '5', '$10'],
@@ -104,7 +106,7 @@ describe('table detection', () => {
 
   it('attributes tables on different pages to the right page', async () => {
     const pdf = makePositionedPdf([SALES, prose(), SALES]);
-    const { tables } = await extractPdfTables(pdf);
+    const { tables } = await scanTables(pdf);
     expect(tables.map((t) => [t.pageNumber, t.tableIndex])).toEqual([
       [1, 0],
       [3, 0],
@@ -113,7 +115,7 @@ describe('table detection', () => {
 
   it('finds no tables in a prose-only PDF', async () => {
     const pdf = makePositionedPdf([prose(), prose(500)]);
-    expect(await extractPdfTables(pdf)).toEqual({ tables: [], warnings: [] });
+    expect(await scanTables(pdf)).toEqual({ tables: [], warnings: [] });
   });
 
   it('does not treat two columns of prose as a table', () => {
@@ -135,17 +137,11 @@ describe('table detection', () => {
         ...grid([['North', '1,200', '1,450']], { columns, top: 668 }),
       ],
     ]);
-    const { tables, warnings } = await extractPdfTables(pdf);
+    const { tables, warnings } = await scanTables(pdf);
     expect(tables).toEqual([]);
     expect(warnings).toEqual([
       expect.stringMatching(/^Page 1: a table-like region .* plain text/),
     ]);
-  });
-
-  it('rejects a PDF it cannot open', async () => {
-    await expect(
-      extractPdfTables(Buffer.from('%PDF-1.7\nnot really a pdf\n%%EOF\n')),
-    ).rejects.toThrow();
   });
 });
 
@@ -184,19 +180,19 @@ describe('table summary', () => {
 });
 
 describe('table storage', () => {
-  it('stores the tables of an uploaded PDF without changing its status or bytes', async () => {
+  it('stores tables with the pages when the version becomes ready, leaving it inactive', async () => {
     const ada = await signupCookie('ada@example.com');
     const pdf = makePositionedPdf([prose(), SALES]);
     const res = await upload(ada, pdf);
 
     expect(res.status).toBe(201);
-    // Only page parsing (Issue #4) may set 'ready'; tables never do
-    expect(res.body.document.status).toBe('processing');
+    expect(res.body.document.status).toBe('ready');
     expect(res.body.document).not.toHaveProperty('versionId');
 
     const { rows } = await pool.query(
       `SELECT t.page_number, t.headers, t.data_rows, t.summary, t.user_id = v.user_id AS same_user,
-         v.file_data, v.table_warnings
+         v.file_data, v.table_warnings, v.is_active,
+         (SELECT count(*)::int FROM document_pages p WHERE p.version_id = v.id) AS pages
        FROM document_tables t JOIN document_versions v ON v.id = t.version_id
        WHERE v.document_id = $1`,
       [res.body.document.id],
@@ -212,43 +208,58 @@ describe('table storage', () => {
       ],
       same_user: true,
       table_warnings: [],
+      // Only the embedding pipeline activates a version, so an older one stays searchable
+      is_active: false,
+      pages: 2,
     });
     expect(rows[0].summary).toMatch(/^Table on page 2 with 3 rows/);
     expect(rows[0].file_data.equals(pdf)).toBe(true);
   });
 
-  it('keeps an unreadable PDF as uploaded, with no tables and no false success', async () => {
+  it('fails an unreadable PDF with no pages or tables, keeping its bytes', async () => {
     const ada = await signupCookie('ada@example.com');
     const pdf = Buffer.from('%PDF-1.7\ngarbage\n%%EOF\n');
     const res = await upload(ada, pdf);
 
     expect(res.status).toBe(201);
-    expect(res.body.document.status).toBe('processing');
+    expect(res.body.document.status).toBe('failed');
     const { rows } = await pool.query(
       'SELECT status, file_data, table_warnings FROM document_versions',
     );
-    expect(rows).toMatchObject([{ status: 'processing', table_warnings: [] }]);
+    expect(rows).toMatchObject([{ status: 'failed', table_warnings: [] }]);
     expect(rows[0].file_data.equals(pdf)).toBe(true);
     expect(await tableCount()).toBe(0);
+    expect((await pool.query('SELECT 1 FROM document_pages')).rowCount).toBe(0);
   });
 
-  it('stores a partly unreadable result atomically, or not at all', async () => {
-    const { userId, versionId } = await uploadedVersion('ada@example.com');
-    const [good] = (await extractPdfTables(makePositionedPdf([SALES]))).tables;
+  it('rolls back pages and tables, and never sets ready, if a table cannot be stored', async () => {
+    // A version still 'processing', as saveVersionPages finds it mid-upload
+    const { rows: users } = await pool.query(
+      "INSERT INTO users (email, password_hash) VALUES ('ada@example.com', 'x') RETURNING id",
+    );
+    const userId: string = users[0].id;
+    const { versionId } = await insertDocument(userId, {
+      title: 'r',
+      filename: 'r.pdf',
+      sha256: '0'.repeat(64),
+      data: Buffer.from('%PDF-'),
+    });
+    const [good] = (await scanTables(makePositionedPdf([SALES]))).tables;
     if (!good) throw new Error('fixture has no table');
 
     await expect(
-      saveVersionTables(userId, versionId, {
+      saveVersionPages(userId, versionId, ['page one'], {
         tables: [good, { ...good, pageNumber: 0 }], // violates page_number >= 1
         warnings: ['Page 3 could not be scanned for tables'],
       }),
     ).rejects.toThrow();
     expect(await tableCount()).toBe(0);
+    expect((await pool.query('SELECT 1 FROM document_pages')).rowCount).toBe(0);
     const { rows } = await pool.query(
-      'SELECT table_warnings FROM document_versions WHERE id = $1',
+      'SELECT status, table_warnings FROM document_versions WHERE id = $1',
       [versionId],
     );
-    expect(rows[0].table_warnings).toEqual([]);
+    expect(rows[0]).toEqual({ status: 'processing', table_warnings: [] });
   });
 
   it('keeps one user’s tables from another', async () => {
@@ -293,6 +304,8 @@ function run(str: string, x: number, y: number) {
     height: 10,
   };
 }
+
+const scanTables = async (pdf: Buffer) => (await extractPdfPages(pdf)).tables;
 
 const tableCount = async () =>
   (await pool.query('SELECT 1 FROM document_tables')).rowCount;
