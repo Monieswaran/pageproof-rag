@@ -2,7 +2,7 @@
 
 A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
 
-> **Status:** Phase 1 (project scaffold) is complete. Authentication, document ingestion, embeddings, retrieval and chat are **not implemented yet**.
+> **Status:** the project scaffold and the database schema (Task 1) are complete. Authentication, document ingestion, embeddings, retrieval and chat are **not implemented yet**.
 
 ## Tech stack
 
@@ -22,7 +22,7 @@ virallens-rag/
 ├── apps/
 │   ├── web/          Next.js frontend (port 3000)
 │   └── api/          Express API (port 4000), talks to Postgres via `pg`
-├── db/init.sql       Runs on first DB start: enables pgvector
+│       └── migrations/   SQL migrations (pgvector, core schema), applied on API start
 ├── docker-compose.yml   db + api + web
 └── tsconfig.base.json   Shared strict TypeScript settings
 ```
@@ -46,6 +46,7 @@ Current endpoints: `GET /health` returns `{"status":"ok","db":"ok"}` when the AP
 Copy-Item .env.example .env   # set POSTGRES_PASSWORD, and the same password in DATABASE_URL
 pnpm install
 pnpm db:up                    # start Postgres + pgvector in Docker
+pnpm db:migrate               # create the schema (the API also does this on start)
 pnpm dev                      # web on http://localhost:3000, API on http://localhost:4000
 ```
 
@@ -53,12 +54,14 @@ If port 5432 is already in use, change `POSTGRES_PORT` in `.env` and the port in
 
 Other scripts (run from the repo root):
 
-| Command          | What it does                |
-| ---------------- | --------------------------- |
-| `pnpm build`     | Build both apps             |
-| `pnpm lint`      | ESLint both apps            |
-| `pnpm typecheck` | `tsc --noEmit` in both apps |
-| `pnpm db:down`   | Stop the Docker services    |
+| Command           | What it does                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `pnpm build`      | Build both apps                                                                      |
+| `pnpm lint`       | ESLint both apps                                                                     |
+| `pnpm typecheck`  | `tsc --noEmit` in both apps                                                          |
+| `pnpm test`       | Database integration tests against a separate `<db>_test` database (needs the DB up) |
+| `pnpm db:migrate` | Apply pending SQL migrations                                                         |
+| `pnpm db:down`    | Stop the Docker services                                                             |
 
 ## Docker setup
 
@@ -80,6 +83,7 @@ Stop with `docker compose down`. `docker compose down -v` also deletes the datab
 - [x] Next.js landing page with Tailwind
 - [x] Express API with a database-backed health check
 - [x] PostgreSQL 16 + pgvector via Docker Compose
+- [x] Database schema with migrations, per-user ownership, document versions, cascading deletes and integration tests
 - [ ] User authentication
 - [ ] Document upload and ingestion
 - [ ] Embeddings and vector retrieval
