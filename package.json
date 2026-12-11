@@ -2,16 +2,21 @@
   "name": "virallens-rag",
   "private": true,
   "packageManager": "pnpm@12.28.0",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
     "build": "pnpm -r build",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down"
   },
   "devDependencies": {
+    "prettier": "^3.10.2",
     "typescript": "~6.0.3"
   }
 }

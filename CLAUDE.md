@@ -9,13 +9,13 @@ Take-home assignment. A pnpm monorepo:
 
 ## Commands (run from repo root)
 
-| Task | Command |
-|---|---|
-| Install | `pnpm install` |
-| DB only | `pnpm db:up` / `pnpm db:down` |
-| Dev (web + api, hot reload) | `pnpm dev` (needs the DB up and `.env`) |
-| Build / lint / typecheck | `pnpm build` / `pnpm lint` / `pnpm typecheck` |
-| Full stack in Docker | `docker compose up --build` |
+| Task                        | Command                                       |
+| --------------------------- | --------------------------------------------- |
+| Install                     | `pnpm install`                                |
+| DB only                     | `pnpm db:up` / `pnpm db:down`                 |
+| Dev (web + api, hot reload) | `pnpm dev` (needs the DB up and `.env`)       |
+| Build / lint / typecheck    | `pnpm build` / `pnpm lint` / `pnpm typecheck` |
+| Full stack in Docker        | `docker compose up --build`                   |
 
 Ports: web 3000, API 4000 (`GET /health` also checks the DB), Postgres 5432 (`POSTGRES_PORT`).
 

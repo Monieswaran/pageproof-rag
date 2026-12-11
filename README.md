@@ -6,12 +6,12 @@ A full-stack retrieval-augmented generation (RAG) app: upload documents, then as
 
 ## Tech stack
 
-| Layer | Technology |
-|---|---|
+| Layer    | Technology                                                     |
+| -------- | -------------------------------------------------------------- |
 | Frontend | Next.js 16 (App Router), React 19, Tailwind CSS v4, TypeScript |
-| Backend | Express 5, Node.js, TypeScript (ESM) |
-| Database | PostgreSQL 16 with the `pgvector` extension |
-| Tooling | pnpm workspaces, ESLint, strict TypeScript, Docker Compose |
+| Backend  | Express 5, Node.js, TypeScript (ESM)                           |
+| Database | PostgreSQL 16 with the `pgvector` extension                    |
+| Tooling  | pnpm workspaces, ESLint, strict TypeScript, Docker Compose     |
 
 No LangChain or prebuilt RAG templates: the RAG pipeline will be written by hand.
 
@@ -53,12 +53,12 @@ If port 5432 is already in use, change `POSTGRES_PORT` in `.env` and the port in
 
 Other scripts (run from the repo root):
 
-| Command | What it does |
-|---|---|
-| `pnpm build` | Build both apps |
-| `pnpm lint` | ESLint both apps |
+| Command          | What it does                |
+| ---------------- | --------------------------- |
+| `pnpm build`     | Build both apps             |
+| `pnpm lint`      | ESLint both apps            |
 | `pnpm typecheck` | `tsc --noEmit` in both apps |
-| `pnpm db:down` | Stop the Docker services |
+| `pnpm db:down`   | Stop the Docker services    |
 
 ## Docker setup
 
