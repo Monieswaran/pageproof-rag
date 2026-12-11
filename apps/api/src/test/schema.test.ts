@@ -91,6 +91,7 @@ describe('migrations', () => {
     expect(rows.map((r: { name: string }) => r.name)).toEqual([
       '001_extensions.sql',
       '002_core_schema.sql',
+      '004_document_tables.sql',
     ]);
   });
 

@@ -12,6 +12,7 @@ Take-home assignment. A pnpm monorepo:
 - Every user-owned table has `user_id`, and child tables reference their parent with a composite FK `(parent_id, user_id)`, so ownership cannot drift. Every query on user data filters by `user_id`.
 - Retrieval reads from the `active_chunks` view, never `chunks` directly, so inactive versions are never searched. The view's `c.*` column list is fixed when it is created: a migration that adds a column to `chunks` must also recreate the view.
 - Activate a version only with `SELECT activate_document_version(version_id, user_id)`: it is atomic and keeps the old version active unless the new one is `ready`.
+- Tables found in a PDF live in `document_tables` (per version and physical page: `headers` JSON array, `data_rows` JSON array of rows aligned to them, generated `summary`). Regions that look tabular but do not fit one column grid are not stored; a note goes into `document_versions.table_warnings` and their text stays in the page text. Table extraction never sets `ready` or `failed`.
 - Deleting a user, document or version cascades to everything under it. Message `citations` are JSON snapshots, so chat history survives document deletion.
 
 ## Auth rules
@@ -57,4 +58,5 @@ Docker dev (`docker-compose.override.yml`): each container mounts only the root 
 - Task 1 (database schema, migrations, integration tests): done.
 - Issue #1 (authentication): done.
 - Issue #3 (PDF upload and document library): done. `POST /documents` takes the raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`, max 20 MB, `%PDF-` signature checked) and stores it as version 1 with status `processing`; `GET /documents` lists metadata only. `next.config.ts` raises `experimental.proxyClientMaxBodySize` to 21 MB, because Next cuts proxied bodies at 10 MB.
+- Issue #5 (tables): table detection from pdf.js text positions (`src/modules/documents/pdf-tables.ts`), stored by `saveVersionTables` (one statement; takes a transaction client). It runs best-effort on upload, separate from page parsing, until it is called inside Issue #4's `saveVersionPages` transaction.
 - Later tasks (PDF parsing and chunking, embeddings and retrieval, chat): not started.

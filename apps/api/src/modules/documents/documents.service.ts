@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HttpError } from '../../errors.js';
-import { insertDocument } from './documents.repository.js';
+import { insertDocument, saveVersionTables } from './documents.repository.js';
+import { extractPdfTables } from './pdf-tables.js';
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
@@ -31,10 +32,27 @@ export async function uploadDocument(
   if (!data.subarray(0, PDF_SIGNATURE.length).equals(PDF_SIGNATURE))
     throw new HttpError(400, 'The file is not a valid PDF');
 
-  return insertDocument(userId, {
+  // The original PDF is stored first and never modified afterwards.
+  const { versionId, ...document } = await insertDocument(userId, {
     title: filename.replace(/\.pdf$/i, '') || filename,
     filename,
     sha256: createHash('sha256').update(data).digest('hex'),
     data,
   });
+  await storeTables(userId, versionId, data);
+  return document;
+}
+
+/**
+ * Best effort: a PDF that cannot be scanned keeps no tables and its status is
+ * left alone. Only page parsing (Issue #4) decides 'ready' or 'failed'.
+ */
+// shortcut: separate from page parsing until Issue #4 is merged; then call
+// saveVersionTables inside its saveVersionPages transaction, before 'ready' is set.
+async function storeTables(userId: string, versionId: string, data: Buffer) {
+  try {
+    await saveVersionTables(userId, versionId, await extractPdfTables(data));
+  } catch (err) {
+    console.error(`Table extraction failed for version ${versionId}:`, err);
+  }
 }
