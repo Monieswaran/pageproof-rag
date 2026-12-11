@@ -26,17 +26,20 @@ Take-home assignment. A pnpm monorepo:
 
 ## Commands (run from repo root)
 
-| Task                                                             | Command                                       |
-| ---------------------------------------------------------------- | --------------------------------------------- |
-| Install                                                          | `pnpm install`                                |
-| DB only                                                          | `pnpm db:up` / `pnpm db:down`                 |
-| Dev (web + api, hot reload)                                      | `pnpm dev` (needs the DB up and `.env`)       |
-| Build / lint / typecheck                                         | `pnpm build` / `pnpm lint` / `pnpm typecheck` |
-| Migrate the dev DB                                               | `pnpm db:migrate`                             |
-| Integration tests (real Postgres, separate `<db>_test` database) | `pnpm test` (needs the DB up)                 |
-| Full stack in Docker                                             | `docker compose up --build`                   |
+| Task                                                             | Command                                           |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
+| Install                                                          | `pnpm install`                                    |
+| DB only                                                          | `pnpm db:up` / `pnpm db:down`                     |
+| Dev (web + api, hot reload)                                      | `pnpm dev` (needs the DB up and `.env`)           |
+| Build / lint / typecheck                                         | `pnpm build` / `pnpm lint` / `pnpm typecheck`     |
+| Migrate the dev DB                                               | `pnpm db:migrate`                                 |
+| Integration tests (real Postgres, separate `<db>_test` database) | `pnpm test` (needs the DB up)                     |
+| Full stack in Docker, hot reload (merges the override file)      | `docker compose up`                               |
+| Full stack in Docker, production builds                          | `docker compose -f docker-compose.yml up --build` |
 
 Ports: web 3000, API 4000 (`GET /health` also checks the DB; not published in Docker), Postgres 5432 (`POSTGRES_PORT`).
+
+Docker dev (`docker-compose.override.yml`): each container mounts only the root pnpm files (read-only) and its own `apps/<app>`; `node_modules` and `.next` live in named volumes, never in the Windows checkout. File watching polls (`CHOKIDAR_USEPOLLING`, `NEXT_WATCH_POLL_MS`) because Docker Desktop does not pass Windows file events into containers. A new dependency reinstalls on the next `docker compose up` (the lockfile changed); no rebuild needed. Never run `docker compose down -v` unless the user asks: it deletes the database.
 
 ## Rules
 

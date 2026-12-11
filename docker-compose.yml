@@ -1,3 +1,9 @@
+# Fixed project name: every checkout of the repo shares the same containers and the
+# same pgdata volume (it was the folder name, virallens-rag, before).
+name: virallens-rag
+
+# Production stack. `docker compose up` also merges docker-compose.override.yml (dev,
+# hot reload); for production use: docker compose -f docker-compose.yml up --build
 services:
   db:
     image: pgvector/pgvector:pg16

@@ -4,7 +4,12 @@ import type { NextConfig } from 'next';
 // Server-only: the browser calls same-origin /api/*, and Next forwards it to the API.
 const apiUrl = process.env.API_URL ?? 'http://localhost:4000';
 
+// Set only by docker-compose.override.yml: Docker Desktop on Windows does not pass
+// file events into containers, so the dev server polls instead.
+const pollIntervalMs = Number(process.env.NEXT_WATCH_POLL_MS) || undefined;
+
 const nextConfig: NextConfig = {
+  ...(pollIntervalMs ? { watchOptions: { pollIntervalMs } } : {}),
   output: 'standalone',
   // Monorepo: trace workspace deps from the repo root for the standalone build
   outputFileTracingRoot: path.join(import.meta.dirname, '../../'),

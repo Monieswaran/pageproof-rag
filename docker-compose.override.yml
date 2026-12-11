@@ -1,0 +1,67 @@
+# Development overrides. `docker compose up` merges this file automatically:
+# api and web run from your source with hot reload instead of production builds.
+# Production ignores this file: docker compose -f docker-compose.yml up --build
+#
+# Each container mounts only what its app needs. node_modules and .next live in
+# Docker volumes, so Linux packages never mix with the ones pnpm installed on Windows.
+
+services:
+  api:
+    # Own tag, so the dev image never replaces the production one
+    image: virallens-rag-api-dev
+    build:
+      target: base # Node + pnpm only; the source comes from the mount below
+    working_dir: /repo
+    # Install only when pnpm-lock.yaml changed since the last install (pnpm's
+    # supply-chain check queries the registry even when nothing is missing)
+    command: >
+      sh -c "(cmp -s pnpm-lock.yaml node_modules/.installed-lock
+      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @virallens/api...
+      && cp pnpm-lock.yaml node_modules/.installed-lock))
+      && pnpm --filter @virallens/api dev"
+    environment:
+      # Docker Desktop on Windows does not pass file events into containers: poll instead
+      CHOKIDAR_USEPOLLING: 'true'
+      CHOKIDAR_INTERVAL: '1000'
+    volumes:
+      - ./package.json:/repo/package.json:ro
+      - ./pnpm-lock.yaml:/repo/pnpm-lock.yaml:ro
+      - ./pnpm-workspace.yaml:/repo/pnpm-workspace.yaml:ro
+      - ./tsconfig.base.json:/repo/tsconfig.base.json:ro
+      - pnpm-store:/pnpm-store
+      - ./apps/api:/repo/apps/api
+      - api-node-modules:/repo/node_modules
+      - api-app-node-modules:/repo/apps/api/node_modules
+    # Still no published port: reach the API through http://localhost:3000/api
+
+  web:
+    image: virallens-rag-web-dev
+    build:
+      target: base
+    working_dir: /repo
+    command: >
+      sh -c "(cmp -s pnpm-lock.yaml node_modules/.installed-lock
+      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @virallens/web...
+      && cp pnpm-lock.yaml node_modules/.installed-lock))
+      && pnpm --filter @virallens/web exec next dev --hostname 0.0.0.0"
+    environment:
+      NEXT_WATCH_POLL_MS: '1000' # read by next.config.ts, see the comment there
+      NEXT_TELEMETRY_DISABLED: '1'
+    volumes:
+      - ./package.json:/repo/package.json:ro
+      - ./pnpm-lock.yaml:/repo/pnpm-lock.yaml:ro
+      - ./pnpm-workspace.yaml:/repo/pnpm-workspace.yaml:ro
+      - ./tsconfig.base.json:/repo/tsconfig.base.json:ro
+      - pnpm-store:/pnpm-store
+      - ./apps/web:/repo/apps/web
+      - web-node-modules:/repo/node_modules
+      - web-app-node-modules:/repo/apps/web/node_modules
+      - web-next:/repo/apps/web/.next
+
+volumes:
+  pnpm-store:
+  api-node-modules:
+  api-app-node-modules:
+  web-node-modules:
+  web-app-node-modules:
+  web-next:
