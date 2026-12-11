@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../app.js';
 import { pool } from '../db.js';
 import {
@@ -13,14 +13,33 @@ import {
   summarizeTable,
 } from '../modules/documents/pdf-tables.js';
 import { extractPdfPages } from '../modules/documents/pdf-text.js';
+import { waitForIndexing } from '../modules/indexing/indexing.service.js';
 import {
   grid,
   makePositionedPdf,
   type PlacedText,
 } from './table-pdf-fixture.js';
 
-afterAll(() => pool.end());
-beforeEach(() => pool.query('TRUNCATE users CASCADE'));
+// Never call OpenAI from tests: a deterministic fake stands in for embedTexts
+vi.mock('../modules/indexing/embeddings.js', async (importOriginal) => {
+  const { fakeEmbed } = await import('./fake-embeddings.js');
+  return {
+    ...(await importOriginal<
+      typeof import('../modules/indexing/embeddings.js')
+    >()),
+    embedTexts: vi.fn(fakeEmbed),
+  };
+});
+
+// Background indexing jobs must finish before the tables are wiped or the pool closes
+afterAll(async () => {
+  await waitForIndexing();
+  await pool.end();
+});
+beforeEach(async () => {
+  await waitForIndexing();
+  await pool.query('TRUNCATE users CASCADE');
+});
 
 const columns = [72, 220, 320];
 const SALES = grid(
@@ -180,14 +199,15 @@ describe('table summary', () => {
 });
 
 describe('table storage', () => {
-  it('stores tables with the pages when the version becomes ready, leaving it inactive', async () => {
+  it('stores tables with the pages, and the version becomes active only once indexed', async () => {
     const ada = await signupCookie('ada@example.com');
     const pdf = makePositionedPdf([prose(), SALES]);
     const res = await upload(ada, pdf);
 
     expect(res.status).toBe(201);
-    expect(res.body.document.status).toBe('ready');
+    expect(res.body.document.status).toBe('processing');
     expect(res.body.document).not.toHaveProperty('versionId');
+    await waitForIndexing();
 
     const { rows } = await pool.query(
       `SELECT t.page_number, t.headers, t.data_rows, t.summary, t.user_id = v.user_id AS same_user,
@@ -208,8 +228,8 @@ describe('table storage', () => {
       ],
       same_user: true,
       table_warnings: [],
-      // Only the embedding pipeline activates a version, so an older one stays searchable
-      is_active: false,
+      // Activated by the indexing job, after its chunks and embeddings are stored
+      is_active: true,
       pages: 2,
     });
     expect(rows[0].summary).toMatch(/^Table on page 2 with 3 rows/);

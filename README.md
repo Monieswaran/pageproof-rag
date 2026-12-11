@@ -2,7 +2,7 @@
 
 A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
 
-> **Status:** the project scaffold, database schema, authentication, PDF upload and page-by-page text extraction are complete. Chunking, embeddings, retrieval and chat are **not implemented yet**.
+> **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking and OpenAI embeddings are complete. Retrieval and chat are **not implemented yet**.
 
 ## Tech stack
 
@@ -33,15 +33,15 @@ Browser ──► web (Next.js :3000) ──/api/*──► api (Express :4000) 
 
 The browser only talks to the web app: `/api/*` is forwarded to the API on the server side, so the session cookie stays same-origin (no CORS). In Docker the API has no published port.
 
-| Endpoint            | What it does                                                                                                                                                                              |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`       | `{"status":"ok","db":"ok"}` when the API can reach the database (503 otherwise)                                                                                                           |
-| `POST /auth/signup` | `{ email, password }` (8–72 bytes): creates the user and starts a session (201)                                                                                                           |
-| `POST /auth/login`  | `{ email, password }`: starts a session; 401 "Invalid email or password"                                                                                                                  |
-| `POST /auth/logout` | Clears the session cookie (204)                                                                                                                                                           |
-| `GET /auth/me`      | The signed-in user, or 401                                                                                                                                                                |
-| `POST /documents`   | Raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`), max 20 MB: stores it in Postgres and extracts each page's text (201, with `status` `ready` or `failed`) |
-| `GET /documents`    | The signed-in user's documents: name, size, upload date, status, page count, failure reason. Never the file bytes                                                                         |
+| Endpoint            | What it does                                                                                                                                                                                                                                                                            |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`       | `{"status":"ok","db":"ok"}` when the API can reach the database (503 otherwise)                                                                                                                                                                                                         |
+| `POST /auth/signup` | `{ email, password }` (8–72 bytes): creates the user and starts a session (201)                                                                                                                                                                                                         |
+| `POST /auth/login`  | `{ email, password }`: starts a session; 401 "Invalid email or password"                                                                                                                                                                                                                |
+| `POST /auth/logout` | Clears the session cookie (204)                                                                                                                                                                                                                                                         |
+| `GET /auth/me`      | The signed-in user, or 401                                                                                                                                                                                                                                                              |
+| `POST /documents`   | Raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`), max 20 MB: stores it in Postgres and extracts each page's text (201, `status` `processing`, or `failed` if unreadable); chunking and embedding then run in the background and set `ready` or `failed` |
+| `GET /documents`    | The signed-in user's documents: name, size, upload date, status, page count, failure reason. Never the file bytes                                                                                                                                                                       |
 
 Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are rate-limited per email. The `/documents` routes need a session and only ever see the caller's own documents; uploads are checked for the `.pdf` extension, the PDF MIME type and the `%PDF-` file signature.
 
@@ -55,7 +55,7 @@ Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are
 
 ```powershell
 # Windows PowerShell (on macOS/Linux use: cp .env.example .env)
-Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL) and JWT_SECRET
+Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL), JWT_SECRET and OPENAI_API_KEY
 pnpm install
 pnpm db:up                    # start Postgres + pgvector in Docker
 pnpm db:migrate               # create the schema (the API also does this on start)
@@ -107,6 +107,6 @@ docker compose -f docker-compose.yml up --build
 - [x] User authentication (email and password, JWT session cookie, protected pages, integration tests)
 - [x] PDF upload (stored as `bytea` in Postgres) and document library
 - [x] Page-aware PDF text extraction (`pdfjs-dist`, one `document_pages` row per page)
-- [ ] Chunking
-- [ ] Embeddings and vector retrieval
+- [x] Token-aware chunking (per page, tables as labelled chunks) and OpenAI `text-embedding-3-small` embeddings stored with pgvector
+- [ ] Vector retrieval
 - [ ] Chat with sources

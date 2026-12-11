@@ -6,6 +6,7 @@ import {
   saveVersionPages,
   type DocumentSummary,
 } from './documents.repository.js';
+import { enqueueIndexing } from '../indexing/indexing.service.js';
 import { extractPdfPages, PdfTextError } from './pdf-text.js';
 
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
@@ -48,11 +49,13 @@ export async function uploadDocument(
 }
 
 /**
- * Extracts page text and records the outcome: 'ready' with every page, or
- * 'failed' with a reason the user can read and no pages at all.
+ * Extracts page text inside the request, so a damaged or textless PDF fails at
+ * once: 'failed' with a reason the user can read and no pages at all.
+ * A parsed version stays 'processing' and is queued for indexing (chunks and
+ * embeddings), which sets 'ready' or 'failed' later.
  */
-// shortcut: runs inside the upload request; a crash mid-parse leaves the version
-// 'processing' for good. Add a background job with retries once ingestion grows.
+// shortcut: a crash mid-parse leaves the version 'processing' with no pages, and
+// nothing resumes it (resumePendingIndexing only picks up parsed versions).
 async function processVersion(
   userId: string,
   versionId: string,
@@ -62,14 +65,23 @@ async function processVersion(
   try {
     const { pages, tables } = await extractPdfPages(data);
     await saveVersionPages(userId, versionId, pages, tables);
+    enqueueIndexing(userId, versionId);
     return {
       ...document,
-      status: 'ready',
+      status: 'processing',
       error: null,
       pageCount: pages.length,
     };
   } catch (err) {
-    if (!(err instanceof PdfTextError)) console.error(err);
+    // Code only: a database error's detail can quote the row, i.e. document text
+    if (!(err instanceof PdfTextError))
+      console.error(
+        `PDF processing failed for version ${versionId}: ${
+          err && typeof err === 'object' && 'code' in err
+            ? `db_${String(err.code)}`
+            : 'unexpected'
+        }`,
+      );
     const error =
       err instanceof PdfTextError
         ? err.message

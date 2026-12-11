@@ -93,6 +93,7 @@ describe('migrations', () => {
       '002_core_schema.sql',
       '003_document_pages.sql',
       '004_document_tables.sql',
+      '005_chunk_sources.sql',
     ]);
   });
 

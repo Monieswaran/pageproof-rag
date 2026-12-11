@@ -61,9 +61,9 @@ export async function listDocuments(
 }
 
 /**
- * Stores every page and every table and marks the version 'ready' in one
- * transaction, so a version is never 'ready' without its pages and tables,
- * nor left with some of them.
+ * Stores every page and every table and records the page count in one
+ * transaction, so a parsed version has all its pages and tables or none.
+ * The version stays 'processing': indexing (chunks and embeddings) sets 'ready'.
  * Pages are sent as two arrays: one statement whatever the page count.
  */
 export async function saveVersionPages(
@@ -85,7 +85,7 @@ export async function saveVersionPages(
     );
     await saveVersionTables(userId, versionId, tables, client);
     const { rowCount } = await client.query(
-      `UPDATE document_versions SET status = 'ready', error = NULL, page_count = $3
+      `UPDATE document_versions SET page_count = $3
        WHERE id = $1 AND user_id = $2 AND status = 'processing'`,
       [versionId, userId, pages.length],
     );

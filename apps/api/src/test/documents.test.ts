@@ -1,13 +1,32 @@
 import { createHash } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../app.js';
 import { pool } from '../db.js';
 import { MAX_UPLOAD_BYTES } from '../modules/documents/documents.service.js';
+import { waitForIndexing } from '../modules/indexing/indexing.service.js';
 import { makePdf } from './pdf-fixture.js';
 
-afterAll(() => pool.end());
-beforeEach(() => pool.query('TRUNCATE users CASCADE'));
+// Never call OpenAI from tests: a deterministic fake stands in for embedTexts
+vi.mock('../modules/indexing/embeddings.js', async (importOriginal) => {
+  const { fakeEmbed } = await import('./fake-embeddings.js');
+  return {
+    ...(await importOriginal<
+      typeof import('../modules/indexing/embeddings.js')
+    >()),
+    embedTexts: vi.fn(fakeEmbed),
+  };
+});
+
+// Background indexing jobs must finish before the tables are wiped or the pool closes
+afterAll(async () => {
+  await waitForIndexing();
+  await pool.end();
+});
+beforeEach(async () => {
+  await waitForIndexing();
+  await pool.query('TRUNCATE users CASCADE');
+});
 
 const PDF = makePdf([['Hello from page one']]);
 
@@ -54,7 +73,7 @@ describe('upload', () => {
       title: 'Quarterly Résumé',
       filename: 'Quarterly Résumé.pdf',
       sizeBytes: PDF.length,
-      status: 'ready',
+      status: 'processing', // parsed; indexing runs in the background
       error: null,
       pageCount: 1,
       createdAt: expect.any(String),
@@ -71,8 +90,14 @@ describe('upload', () => {
     expect(rows[0].file_data.equals(PDF)).toBe(true);
     expect(rows[0].sha256).toBe(createHash('sha256').update(PDF).digest('hex'));
     expect(rows[0].version_number).toBe(1);
-    expect(rows[0].is_active).toBe(false); // nothing is searchable until chunks and embeddings exist
     expect(rows[0].email).toBe('ada@example.com');
+
+    await waitForIndexing();
+    const { rows: after } = await pool.query(
+      'SELECT status, is_active FROM document_versions WHERE document_id = $1',
+      [res.body.document.id],
+    );
+    expect(after[0]).toEqual({ status: 'ready', is_active: true });
   });
 
   it.each([
@@ -208,7 +233,7 @@ const versionOf = async (documentId: string) =>
   ).rows[0];
 
 describe('page-aware parsing', () => {
-  it('stores each page’s text separately, numbered from 1, and marks the version ready', async () => {
+  it('stores each page’s text separately, numbered from 1, then indexes the version', async () => {
     const cookie = await signupCookie('ada@example.com');
     const pdf = makePdf([
       ['Alpha introduction', 'continues here'],
@@ -218,7 +243,7 @@ describe('page-aware parsing', () => {
     const res = await upload(cookie, pdf, 'three-pages.pdf');
     expect(res.status).toBe(201);
     expect(res.body.document).toMatchObject({
-      status: 'ready',
+      status: 'processing',
       error: null,
       pageCount: 3,
     });
@@ -233,6 +258,7 @@ describe('page-aware parsing', () => {
     expect(pages[0]?.content).not.toContain('Gamma');
     expect(pages[2]?.content).not.toContain('Alpha');
 
+    await waitForIndexing();
     const version = await versionOf(res.body.document.id);
     expect(version.status).toBe('ready');
     expect(version.page_count).toBe(3);

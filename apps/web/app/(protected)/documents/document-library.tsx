@@ -6,6 +6,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 // Keep in step with MAX_UPLOAD_BYTES in apps/api documents.service.ts
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
+const POLL_MS = 3000;
+
 type DocumentSummary = {
   id: string;
   title: string;
@@ -120,6 +122,17 @@ export function DocumentLibrary() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; later loads follow uploads
   }, []);
 
+  // Indexing runs in the background: refresh while any document is still processing
+  const processing =
+    library.state === 'loaded' &&
+    library.documents.some((d) => d.status === 'processing');
+  useEffect(() => {
+    if (!processing) return;
+    const timer = setTimeout(() => void load(), POLL_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed by each new library state
+  }, [library]);
+
   async function onFileChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = ''; // so picking the same file again still fires change
@@ -139,7 +152,10 @@ export function DocumentLibrary() {
       setError(
         `“${file.name}” was uploaded but could not be processed. ${document.error ?? ''}`.trim(),
       );
-    else setNotice(`“${file.name}” uploaded and processed.`);
+    else
+      setNotice(
+        `“${file.name}” uploaded. It is being indexed and can be searched once it shows Processed.`,
+      );
     await load();
   }
 
