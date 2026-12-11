@@ -11,6 +11,9 @@ const pollIntervalMs = Number(process.env.NEXT_WATCH_POLL_MS) || undefined;
 const nextConfig: NextConfig = {
   ...(pollIntervalMs ? { watchOptions: { pollIntervalMs } } : {}),
   output: 'standalone',
+  // With proxy.ts present, Next buffers request bodies and cuts them at 10 MB by
+  // default. PDF uploads go up to 20 MB; the API enforces the exact limit.
+  experimental: { proxyClientMaxBodySize: '21mb' },
   // Monorepo: trace workspace deps from the repo root for the standalone build
   outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
   async rewrites() {

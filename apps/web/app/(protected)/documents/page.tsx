@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { DocumentLibrary } from './document-library';
 
 export const metadata: Metadata = { title: 'Documents — ViralLens' };
 
@@ -12,13 +13,7 @@ export default function DocumentsPage() {
         The files you can ask questions about.
       </p>
 
-      <section className="mt-8 border border-forest/25 bg-white px-8 py-12">
-        <h2 className="text-xl font-bold">No documents yet</h2>
-        <p className="mt-2 max-w-[56ch] leading-relaxed text-forest/75">
-          Uploading is not available yet. It arrives in the next release, and
-          your files will be listed here with their versions.
-        </p>
-      </section>
+      <DocumentLibrary />
     </>
   );
 }

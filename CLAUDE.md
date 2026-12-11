@@ -56,4 +56,5 @@ Docker dev (`docker-compose.override.yml`): each container mounts only the root 
 - Phase 1 (scaffold): done.
 - Task 1 (database schema, migrations, integration tests): done.
 - Issue #1 (authentication): done.
-- Later tasks (document ingestion, embeddings and retrieval, chat): not started.
+- Issue #3 (PDF upload and document library): done. `POST /documents` takes the raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`, max 20 MB, `%PDF-` signature checked) and stores it as version 1 with status `processing`; `GET /documents` lists metadata only. `next.config.ts` raises `experimental.proxyClientMaxBodySize` to 21 MB, because Next cuts proxied bodies at 10 MB.
+- Later tasks (PDF parsing and chunking, embeddings and retrieval, chat): not started.
