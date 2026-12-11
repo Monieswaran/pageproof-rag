@@ -1,1 +1,40 @@
 @import 'tailwindcss';
+
+/* Brand tokens. Each becomes a Tailwind utility: bg-forest, text-teal, border-paper... */
+@theme inline {
+  --color-sun: #f3ed9e; /* pale yellow: highlights, badges */
+  --color-forest: #153a36; /* dark forest green: text, primary surfaces */
+  --color-teal: #297068; /* teal green: accents, links (6.1:1 on white) */
+  --color-white: #ffffff;
+  --color-paper: #edece6; /* light gray: page background */
+
+  --font-sans: var(--font-andika), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-forest);
+    /* Graph-paper grid: fine lines every 24px, a stronger line every 120px. */
+    background-image:
+      linear-gradient(rgb(41 112 104 / 0.14) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(41 112 104 / 0.14) 1px, transparent 1px),
+      linear-gradient(rgb(41 112 104 / 0.07) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(41 112 104 / 0.07) 1px, transparent 1px);
+    background-size:
+      120px 120px,
+      120px 120px,
+      24px 24px,
+      24px 24px;
+  }
+
+  ::selection {
+    background-color: var(--color-sun);
+    color: var(--color-forest);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-teal);
+    outline-offset: 2px;
+  }
+}
