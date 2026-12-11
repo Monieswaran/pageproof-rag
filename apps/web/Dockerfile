@@ -8,8 +8,9 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @virallens/web...
 COPY apps/web apps/web
-ARG NEXT_PUBLIC_API_URL=http://localhost:4000
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_TELEMETRY_DISABLED=1
+# Where the /api rewrite forwards to: next.config.ts rewrites are fixed at build time
+ARG API_URL=http://api:4000
+ENV API_URL=$API_URL NEXT_TELEMETRY_DISABLED=1
 RUN pnpm --filter @virallens/web build
 
 FROM node:26.15-alpine AS run

@@ -10,6 +10,9 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.ts'],
     globalSetup: ['src/test/global-setup.ts'],
+    setupFiles: ['src/test/setup-env.ts'],
+    // Test files share one database and each truncates users, so run them one at a time
+    fileParallelism: false,
     testTimeout: 15_000,
   },
 });

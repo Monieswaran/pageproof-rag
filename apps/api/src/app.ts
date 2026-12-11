@@ -1,9 +1,13 @@
+import cookieParser from 'cookie-parser';
 import express from 'express';
 import { pool } from './db.js';
+import { errorHandler } from './errors.js';
+import { authRouter } from './modules/auth/auth.routes.js';
 
 export const app = express();
 app.disable('x-powered-by');
 app.use(express.json());
+app.use(cookieParser());
 
 app.get('/health', async (_req, res) => {
   try {
@@ -13,3 +17,7 @@ app.get('/health', async (_req, res) => {
     res.status(503).json({ status: 'degraded', db: 'unreachable' });
   }
 });
+
+app.use('/auth', authRouter);
+
+app.use(errorHandler);

@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 export default function Home() {
   return (
     <main className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-5 py-16 sm:px-8">
@@ -21,10 +23,20 @@ export default function Home() {
           Upload your documents and ask questions. Answers come from your
           content, with sources.
         </p>
-        <p className="relative mt-8 inline-flex items-center gap-2 rounded-2xl border-2 border-teal/30 bg-paper px-4 py-2 text-sm text-teal">
-          <span aria-hidden="true" className="size-2 rounded-full bg-teal" />
-          Coming soon: sign-in, document upload and chat.
-        </p>
+        <div className="relative mt-8 flex flex-wrap gap-3">
+          <Link
+            href="/signup"
+            className="rounded-2xl bg-forest px-5 py-3 font-bold text-sun transition hover:bg-teal"
+          >
+            Sign up
+          </Link>
+          <Link
+            href="/login"
+            className="rounded-2xl border-2 border-forest px-5 py-3 font-bold transition hover:bg-sun"
+          >
+            Log in
+          </Link>
+        </div>
       </section>
     </main>
   );

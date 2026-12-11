@@ -22,8 +22,11 @@ services:
     environment:
       API_PORT: 4000
       DATABASE_URL: postgres://${POSTGRES_USER:-virallens}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-virallens}
-    ports:
-      - '${API_PORT:-4000}:4000'
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      JWT_EXPIRES_IN_SECONDS: ${JWT_EXPIRES_IN_SECONDS:-3600}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+    # No published port: the API is reachable only through the web container's /api proxy
     depends_on:
       db:
         condition: service_healthy
@@ -33,7 +36,10 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
       args:
-        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+        API_URL: http://api:4000
+    environment:
+      # Server-side calls (the protected layout's /auth/me check)
+      API_URL: http://api:4000
     ports:
       - '3000:3000'
     depends_on:
