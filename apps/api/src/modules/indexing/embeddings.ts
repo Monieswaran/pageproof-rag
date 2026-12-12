@@ -106,15 +106,19 @@ async function embedBatch(
 
     if (res.ok) return parseVectors(res, input.length);
 
-    // Read OpenAI's error code to decide on a retry; the body is never logged
-    // or stored (a 401 body echoes part of the key).
-    const code = await res
+    // Read OpenAI's error code and type to decide on a retry; the body is never
+    // logged or stored (a 401 body echoes part of the key).
+    const err = await res
       .json()
-      .then((b: { error?: { code?: unknown } }) => b?.error?.code)
+      .then((b: { error?: { code?: unknown; type?: unknown } }) => b?.error)
       .catch(() => undefined);
-    const retryable =
-      res.status >= 500 ||
-      (res.status === 429 && code !== 'insufficient_quota');
+    // Out of credit: waiting never helps. OpenAI sends the type, and the code
+    // is 'insufficient_quota' or 'credit_balance_exhausted'.
+    const noCredit =
+      err?.type === 'insufficient_quota' ||
+      err?.code === 'insufficient_quota' ||
+      err?.code === 'credit_balance_exhausted';
+    const retryable = res.status >= 500 || (res.status === 429 && !noCredit);
     if (retryable && !last) {
       await deps.sleep(retryAfter(res) ?? backoff(attempt));
       continue;

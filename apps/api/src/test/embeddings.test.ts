@@ -136,6 +136,15 @@ describe('embedTexts', () => {
     [401, { error: { code: 'invalid_api_key' } }, 'http_401'],
     [400, { error: { code: 'invalid_request' } }, 'http_400'],
     [429, { error: { code: 'insufficient_quota' } }, 'http_429'],
+    [429, { error: { type: 'insufficient_quota' } }, 'http_429'],
+    [429, { error: { code: 'credit_balance_exhausted' } }, 'http_429'],
+    [
+      429,
+      {
+        error: { code: 'credit_balance_exhausted', type: 'insufficient_quota' },
+      },
+      'http_429',
+    ],
   ])('does not retry a %i that cannot succeed', async (status, body, code) => {
     const api = fakeApi(() => json(status, body));
     await expect(embedTexts(['a'], api.deps)).rejects.toMatchObject({ code });
