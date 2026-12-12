@@ -31,7 +31,7 @@ export type ChunkHit = {
  * Hybrid search over the user's active chunks: the nearest by cosine distance
  * and the best full-text matches, fused by rank (RRF), since the two scores are
  * not comparable. One statement, so both searches see the same versions.
- * Best first.
+ * A file uploaded more than once is searched once. Best first.
  */
 // shortcut: the HNSW index filters by user after the scan; pgvector's iterative
 // scan (on by default) continues only up to hnsw.max_scan_tuples (20,000), so
@@ -46,11 +46,17 @@ export async function searchChunks(
   const { rows } = await pool.query<ChunkHit>(
     `WITH q AS (
        SELECT replace(plainto_tsquery('english', $3)::text, ' & ', ' | ')::tsquery AS terms
+     ), u AS (
+       -- The oldest active copy of each file, chosen before either LIMIT so
+       -- identical uploads cannot fill the candidate lists.
+       SELECT DISTINCT ON (sha256) id FROM document_versions
+       WHERE user_id = $1 AND is_active
+       ORDER BY sha256, created_at, id
      ), v AS (
        SELECT id, distance, row_number() OVER (ORDER BY distance, id) AS rank
        FROM (
          SELECT id, embedding <=> $2::vector AS distance FROM active_chunks
-         WHERE user_id = $1
+         WHERE user_id = $1 AND version_id IN (SELECT id FROM u)
          ORDER BY embedding <=> $2::vector LIMIT $4
        ) nearest
      ), k AS (
@@ -59,6 +65,7 @@ export async function searchChunks(
          SELECT c.id, ts_rank_cd(c.tsv, q.terms, 1) AS relevance
          FROM active_chunks c, q
          WHERE c.user_id = $1 AND c.tsv @@ q.terms
+           AND c.version_id IN (SELECT id FROM u)
          ORDER BY relevance DESC, c.id LIMIT $4
        ) matching
      ), f AS (

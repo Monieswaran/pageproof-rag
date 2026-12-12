@@ -13,6 +13,7 @@ import {
   RRF_K,
   searchChunks,
 } from '../modules/retrieval/retrieval.repository.js';
+import { mergeByPage } from '../modules/retrieval/retrieval.service.js';
 
 beforeEach(async () => {
   await pool.query('TRUNCATE users CASCADE');
@@ -67,11 +68,16 @@ async function index(userId: string, versionId: string, specs: Spec[]) {
   expect(saved).toBe(true);
 }
 
-async function newDocument(userId: string, specs: Spec[], title = 'report') {
+async function newDocument(
+  userId: string,
+  specs: Spec[],
+  title = 'report',
+  sha256 = 'a'.repeat(64), // one user's documents with the same hash are copies
+) {
   const { id: documentId, versionId } = await insertDocument(userId, {
     title,
     filename: `${title}.pdf`,
-    sha256: 'a'.repeat(64),
+    sha256,
     data: Buffer.from('%PDF-'),
   });
   await index(userId, versionId, specs);
@@ -200,6 +206,32 @@ describe('source metadata', () => {
   });
 });
 
+describe('merged pages', () => {
+  it('puts a page’s text and table hits in one result', async () => {
+    const ada = await newUser('ada@example.com');
+    const table: PageTable = {
+      pageNumber: 1,
+      tableIndex: 0,
+      headers: ['Region'],
+      rows: [['North']],
+      summary: 'A table.',
+    };
+    await newDocument(ada, [
+      { content: 'Intro text', off: 1 },
+      { content: 'Region\nNorth', off: 0, table },
+    ]);
+
+    const pages = mergeByPage(await searchChunks(ada, QUERY, 'north'));
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.content).toBe('Intro text\n\nRegion\nNorth');
+    expect(pages[0]?.chunks.map((c) => c.tableHeaders)).toEqual([
+      null,
+      ['Region'],
+    ]);
+  });
+});
+
 describe('only active versions', () => {
   it('serves the old version until the new one is ready, then only the new one', async () => {
     const ada = await newUser('ada@example.com');
@@ -233,6 +265,72 @@ describe('only active versions', () => {
     ]);
 
     expect(await contents(ada, 'kettle')).toEqual([]);
+  });
+});
+
+describe('identical uploads', () => {
+  it('searches one copy, leaving room for other documents', async () => {
+    const ada = await newUser('ada@example.com');
+    // Three copies of these would overfill the candidates; one copy does not
+    const copy: Spec[] = Array.from(
+      { length: CANDIDATES_PER_SEARCH / 2 },
+      (_, i) => ({ content: `kettle ${i}`, off: 0 }),
+    );
+    const first = await newDocument(ada, copy, 'first');
+    await newDocument(ada, copy, 'second');
+    await newDocument(ada, copy, 'third');
+    const other = await newDocument(
+      ada,
+      [{ content: 'teapot', off: 1 }],
+      'other',
+      'b'.repeat(64),
+    );
+
+    const hits = await searchChunks(ada, QUERY, 'zeppelin');
+
+    expect(hits).toHaveLength(copy.length + 1);
+    expect(new Set(hits.map((h) => h.documentId))).toEqual(
+      new Set([first.documentId, other.documentId]),
+    );
+  });
+
+  it('falls back to the next copy when the first is deleted', async () => {
+    const ada = await newUser('ada@example.com');
+    const first = await newDocument(ada, [{ content: 'kettle', off: 0 }]);
+    const second = await newDocument(ada, [{ content: 'kettle', off: 0 }]);
+
+    await pool.query('DELETE FROM documents WHERE id = $1 AND user_id = $2', [
+      first.documentId,
+      ada,
+    ]);
+
+    const hits = await searchChunks(ada, QUERY, 'kettle');
+    expect(hits.map((h) => h.documentId)).toEqual([second.documentId]);
+  });
+
+  it('ignores a replaced version when picking the copy', async () => {
+    const ada = await newUser('ada@example.com');
+    const { documentId } = await newDocument(ada, [
+      { content: 'kettle old', off: 0 },
+    ]);
+    const v2 = await nextVersion(ada, documentId, 2); // another hash
+    await index(ada, v2, [{ content: 'kettle new', off: 0 }]);
+    await newDocument(ada, [{ content: 'kettle old', off: 0 }]); // v1's hash
+
+    expect((await contents(ada, 'kettle')).sort()).toEqual([
+      'kettle new',
+      'kettle old',
+    ]);
+  });
+
+  it('picks the copy among the user’s own uploads only', async () => {
+    const bob = await newUser('bob@example.com');
+    const ada = await newUser('ada@example.com');
+    await newDocument(bob, [{ content: 'kettle', off: 0 }]); // older, same hash
+    const own = await newDocument(ada, [{ content: 'kettle', off: 0 }]);
+
+    const hits = await searchChunks(ada, QUERY, 'kettle');
+    expect(hits.map((h) => h.documentId)).toEqual([own.documentId]);
   });
 });
 
