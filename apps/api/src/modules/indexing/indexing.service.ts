@@ -5,6 +5,7 @@ import {
 import { buildChunks, type Chunk } from './chunking.js';
 import { EmbeddingError, embedTexts } from './embeddings.js';
 import {
+  failOrphanedVersions,
   findIndexableVersion,
   listPendingVersions,
   listVersionPages,
@@ -52,8 +53,12 @@ export async function waitForIndexing(): Promise<void> {
   while (jobs.size > 0) await new Promise((r) => setTimeout(r, 10));
 }
 
-/** On start: requeue versions a previous process parsed but never indexed. */
+/**
+ * On start: fail versions a previous process never finished parsing, then
+ * requeue the ones it parsed but never indexed. Call before app.listen.
+ */
 export async function resumePendingIndexing(): Promise<number> {
+  await failOrphanedVersions();
   const pending = await listPendingVersions();
   for (const { userId, versionId } of pending)
     enqueueIndexing(userId, versionId);

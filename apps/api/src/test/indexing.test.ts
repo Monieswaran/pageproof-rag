@@ -79,12 +79,12 @@ async function parsedVersion(
   return { documentId, versionId };
 }
 
-/** Another version of an existing document, parsed and waiting for indexing. */
+/** Another version of an existing document; unparsed if no pages are given. */
 async function nextVersion(
   userId: string,
   documentId: string,
   versionNumber: number,
-  pages: string[],
+  pages?: string[],
 ) {
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO document_versions
@@ -94,10 +94,11 @@ async function nextVersion(
     [documentId, userId, versionNumber, '0'.repeat(64)],
   );
   const versionId = rows[0]?.id ?? '';
-  await saveVersionPages(userId, versionId, pages, {
-    tables: [],
-    warnings: [],
-  });
+  if (pages)
+    await saveVersionPages(userId, versionId, pages, {
+      tables: [],
+      warnings: [],
+    });
   return versionId;
 }
 
@@ -347,7 +348,7 @@ describe('duplicate and retried jobs', () => {
     expect(await chunksOf(versionId)).toHaveLength(1);
   });
 
-  it('resumes parsed versions on start, and skips ones never parsed', async () => {
+  it('resumes parsed versions on start, and fails ones never parsed', async () => {
     const ada = await newUser('ada@example.com');
     const bob = await newUser('bob@example.com');
     const a = await parsedVersion(ada, ['Ada text.']);
@@ -364,10 +365,30 @@ describe('duplicate and retried jobs', () => {
 
     expect((await versionOf(a.versionId)).status).toBe('ready');
     expect((await versionOf(b.versionId)).status).toBe('ready');
-    expect((await versionOf(unparsed)).status).toBe('processing');
+    expect((await versionOf(unparsed)).status).toBe('failed');
     // Each user's chunks carry that user's id
     expect((await chunksOf(a.versionId))[0]?.user_id).toBe(ada);
     expect((await chunksOf(b.versionId))[0]?.user_id).toBe(bob);
+  });
+});
+
+describe('startup recovery of unparsed versions', () => {
+  it('fails a just-saved unparsed version and keeps the previous one active', async () => {
+    const ada = await newUser('ada@example.com');
+    const { documentId, versionId: v1 } = await parsedVersion(ada, [
+      'Version one.',
+    ]);
+    await indexVersion(ada, v1);
+    const v2 = await nextVersion(ada, documentId, 2);
+
+    await resumePendingIndexing();
+    await waitForIndexing();
+
+    const failed = await versionOf(v2);
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toMatch(/interrupted/);
+    expect((await versionOf(v1)).is_active).toBe(true);
+    expect(await activeChunkVersions(ada)).toEqual([v1]);
   });
 });
 

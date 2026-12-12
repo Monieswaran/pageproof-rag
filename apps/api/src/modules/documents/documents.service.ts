@@ -54,8 +54,8 @@ export async function uploadDocument(
  * A parsed version stays 'processing' and is queued for indexing (chunks and
  * embeddings), which sets 'ready' or 'failed' later.
  */
-// shortcut: a crash mid-parse leaves the version 'processing' with no pages, and
-// nothing resumes it (resumePendingIndexing only picks up parsed versions).
+// A crash mid-parse leaves the version 'processing' with no pages; the next
+// start marks it 'failed' (failOrphanedVersions).
 async function processVersion(
   userId: string,
   versionId: string,

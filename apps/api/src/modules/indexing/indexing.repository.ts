@@ -30,9 +30,28 @@ export async function listVersionPages(
 }
 
 /**
+ * Fails versions a crash left unparsed: 'processing' with no page count, so
+ * nothing will ever index them. Across all users, like listPendingVersions.
+ * Returns the count.
+ */
+// shortcut: assumes one API process per database and runs before it accepts
+// requests. Another process's in-flight parse would be failed too (it rolls
+// back cleanly and the user uploads again); needs an owner or lease column
+// before there are several instances.
+export async function failOrphanedVersions(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE document_versions
+     SET status = 'failed',
+         error = 'Processing was interrupted. Please upload the file again.'
+     WHERE status = 'processing' AND page_count IS NULL`,
+  );
+  return rowCount ?? 0;
+}
+
+/**
  * Versions left 'processing' after parsing, e.g. by a restart mid-job.
- * The one query across all users: each row carries its user_id, and every
- * later step filters by it.
+ * Across all users, like failOrphanedVersions: each row carries its user_id,
+ * and every later step filters by it.
  */
 export async function listPendingVersions(): Promise<
   { versionId: string; userId: string }[]
