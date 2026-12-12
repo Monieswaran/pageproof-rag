@@ -6,18 +6,21 @@ import { search } from './retrieval.service.js';
 
 export const MAX_QUERY_LENGTH = 1000;
 
-const searchSchema = z.object(
-  {
-    query: z
-      .string({ error: 'Query is required' })
-      .trim()
-      .min(1, 'Query is required')
-      .max(MAX_QUERY_LENGTH, 'Query is too long')
-      // Postgres text cannot hold NUL
-      .refine((q) => !q.includes('\0'), 'Query has invalid characters'),
-  },
-  { error: 'Query is required' },
-);
+/** A request body holding one piece of text to search for, under `field`. */
+export function queryBody<F extends string>(field: F, label: string) {
+  const text = z
+    .string({ error: `${label} is required` })
+    .trim()
+    .min(1, `${label} is required`)
+    .max(MAX_QUERY_LENGTH, `${label} is too long`)
+    // Postgres text cannot hold NUL
+    .refine((q) => !q.includes('\0'), `${label} has invalid characters`);
+  return z.object({ [field]: text } as Record<F, typeof text>, {
+    error: `${label} is required`,
+  });
+}
+
+const searchSchema = queryBody('query', 'Query');
 
 export const searchRouter = Router();
 searchRouter.use(requireAuth);
