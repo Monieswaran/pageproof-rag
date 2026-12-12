@@ -1,11 +1,13 @@
 import { countTokens } from './chunking.js';
 
-export const EMBEDDING_MODEL = 'text-embedding-3-small';
+export const EMBEDDING_MODEL = 'gemini-embedding-001';
 export const EMBEDDING_DIMENSIONS = 1536;
 
-const ENDPOINT = 'https://api.openai.com/v1/embeddings';
-// Conservative, well under OpenAI's per-request limits; chunks are ≤ 500 tokens.
-export const MAX_INPUTS_PER_REQUEST = 256;
+// Gemini's OpenAI-compatible endpoint
+const ENDPOINT =
+  'https://generativelanguage.googleapis.com/v1beta/openai/embeddings';
+// Conservative per-request limits; chunks are ≤ 500 tokens.
+export const MAX_INPUTS_PER_REQUEST = 100;
 export const MAX_TOKENS_PER_REQUEST = 100_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_ATTEMPTS = 4;
@@ -30,7 +32,7 @@ const defaultDeps: EmbedDeps = {
 };
 
 /**
- * Embeds texts with text-embedding-3-small, in batches bounded by input count
+ * Embeds texts with gemini-embedding-001, in batches bounded by input count
  * and tokens, one batch at a time. Returns one 1536-number vector per text, in
  * input order. Throws EmbeddingError; nothing here logs, and no error carries
  * the API key, a response body or the input text.
@@ -39,7 +41,7 @@ export async function embedTexts(
   texts: string[],
   deps: EmbedDeps = defaultDeps,
 ): Promise<number[][]> {
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey)
     throw new EmbeddingError('Embedding is not configured', 'not_configured');
 
@@ -89,6 +91,7 @@ async function embedBatch(
         body: JSON.stringify({
           model: EMBEDDING_MODEL,
           input,
+          dimensions: EMBEDDING_DIMENSIONS,
           encoding_format: 'float',
         }),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -106,19 +109,9 @@ async function embedBatch(
 
     if (res.ok) return parseVectors(res, input.length);
 
-    // Read OpenAI's error code and type to decide on a retry; the body is never
-    // logged or stored (a 401 body echoes part of the key).
-    const err = await res
-      .json()
-      .then((b: { error?: { code?: unknown; type?: unknown } }) => b?.error)
-      .catch(() => undefined);
-    // Out of credit: waiting never helps. OpenAI sends the type, and the code
-    // is 'insufficient_quota' or 'credit_balance_exhausted'.
-    const noCredit =
-      err?.type === 'insufficient_quota' ||
-      err?.code === 'insufficient_quota' ||
-      err?.code === 'credit_balance_exhausted';
-    const retryable = res.status >= 500 || (res.status === 429 && !noCredit);
+    // The error body is never read, logged or stored: it can quote the request
+    await res.body?.cancel().catch(() => undefined);
+    const retryable = res.status >= 500 || res.status === 429;
     if (retryable && !last) {
       await deps.sleep(retryAfter(res) ?? backoff(attempt));
       continue;
@@ -140,8 +133,10 @@ async function parseVectors(res: Response, expected: number) {
   if (!Array.isArray(data) || data.length !== expected) throw invalid();
 
   const vectors: number[][] = new Array(expected);
-  for (const item of data) {
-    const { index, embedding } = item;
+  for (const [position, item] of data.entries()) {
+    const { embedding } = item;
+    // Gemini leaves out a zero index, so only the first item may lack one
+    const index = position === 0 && item.index === undefined ? 0 : item.index;
     if (
       typeof index !== 'number' ||
       !Number.isInteger(index) ||

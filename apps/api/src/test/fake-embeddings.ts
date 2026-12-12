@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { EMBEDDING_DIMENSIONS } from '../modules/indexing/embeddings.js';
 
 /**
- * Stands in for OpenAI in integration tests: a deterministic 1536-number vector
+ * Stands in for Gemini in integration tests: a deterministic 1536-number vector
  * per text, so tests never call the network or need a key. Use with
  *   vi.mock('../modules/indexing/embeddings.js', async (orig) => ({
  *     ...(await orig()), embedTexts: vi.fn(fakeEmbed) }));

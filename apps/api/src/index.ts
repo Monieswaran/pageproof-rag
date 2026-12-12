@@ -17,7 +17,7 @@ app.listen(port, () => {
   console.log(`API listening on http://localhost:${port}`);
 });
 
-if (!process.env.OPENAI_API_KEY?.trim())
+if (!process.env.GEMINI_API_KEY?.trim())
   console.warn(
-    'OPENAI_API_KEY is not set: uploaded documents will fail to index until it is.',
+    'GEMINI_API_KEY is not set: uploaded documents will fail to index until it is.',
   );

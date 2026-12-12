@@ -247,11 +247,11 @@ describe('indexing failures', () => {
     ]);
   });
 
-  it('fails safely when no OpenAI key is configured', async () => {
+  it('fails safely when no Gemini key is configured', async () => {
     const real = await vi.importActual<
       typeof import('../modules/indexing/embeddings.js')
     >('../modules/indexing/embeddings.js');
-    expect(process.env.OPENAI_API_KEY).toBeUndefined(); // setup-env removes it
+    expect(process.env.GEMINI_API_KEY).toBeUndefined(); // setup-env removes it
     embed.mockImplementationOnce((texts) => real.embedTexts(texts));
     const ada = await newUser('ada@example.com');
     const { versionId } = await parsedVersion(ada, ['Some text.']);

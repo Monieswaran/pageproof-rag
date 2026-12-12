@@ -2,7 +2,7 @@
 
 A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
 
-> **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking and OpenAI embeddings are complete. Retrieval and chat are **not implemented yet**.
+> **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking and Gemini embeddings are complete. Retrieval and chat are **not implemented yet**.
 
 ## Tech stack
 
@@ -55,7 +55,7 @@ Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are
 
 ```powershell
 # Windows PowerShell (on macOS/Linux use: cp .env.example .env)
-Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL), JWT_SECRET and OPENAI_API_KEY
+Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL), JWT_SECRET and GEMINI_API_KEY
 pnpm install
 pnpm db:up                    # start Postgres + pgvector in Docker
 pnpm db:migrate               # create the schema (the API also does this on start)
@@ -107,6 +107,6 @@ docker compose -f docker-compose.yml up --build
 - [x] User authentication (email and password, JWT session cookie, protected pages, integration tests)
 - [x] PDF upload (stored as `bytea` in Postgres) and document library
 - [x] Page-aware PDF text extraction (`pdfjs-dist`, one `document_pages` row per page)
-- [x] Token-aware chunking (per page, tables as labelled chunks) and OpenAI `text-embedding-3-small` embeddings stored with pgvector
+- [x] Token-aware chunking (per page, tables as labelled chunks) and Gemini `gemini-embedding-001` embeddings (1536 dimensions) stored with pgvector
 - [ ] Vector retrieval
 - [ ] Chat with sources
