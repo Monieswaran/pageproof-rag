@@ -4,7 +4,7 @@ import {
   isWithinTokenLimit,
 } from 'gpt-tokenizer/encoding/cl100k_base';
 
-/** text-embedding-3-small uses cl100k_base. Document text is data, so text like
+/** cl100k_base approximates the embedding model's tokens. Document text is data, so text like
  * "<|endoftext|>" is counted as plain text instead of throwing. */
 const asText = { disallowedSpecial: new Set<string>() };
 export const countTokens = (text: string) => count(text, asText);

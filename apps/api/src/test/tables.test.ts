@@ -20,7 +20,7 @@ import {
   type PlacedText,
 } from './table-pdf-fixture.js';
 
-// Never call OpenAI from tests: a deterministic fake stands in for embedTexts
+// Never call Gemini from tests: a deterministic fake stands in for embedTexts
 vi.mock('../modules/indexing/embeddings.js', async (importOriginal) => {
   const { fakeEmbed } = await import('./fake-embeddings.js');
   return {

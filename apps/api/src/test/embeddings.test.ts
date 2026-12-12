@@ -8,25 +8,31 @@ import {
   type EmbedDeps,
 } from '../modules/indexing/embeddings.js';
 
-const KEY = 'sk-test-do-not-leak-1234567890';
+const KEY = 'test-key-do-not-leak-1234567890';
 const vector = (seed: number) =>
   Array.from({ length: EMBEDDING_DIMENSIONS }, (_, i) => (seed + i) / 1e4);
 
 const json = (status: number, body: unknown, headers?: HeadersInit) =>
   new Response(JSON.stringify(body), { status, headers });
 
-/** A fake OpenAI: answers each request with `respond(inputs, attempt)`. */
+/** A fake Gemini: answers each request with `respond(inputs, attempt)`. */
 function fakeApi(
   respond: (inputs: string[], call: number) => Response | Error,
 ) {
-  const calls: { inputs: string[]; body: Record<string, unknown> }[] = [];
+  const calls: {
+    url: string;
+    auth: string | null;
+    inputs: string[];
+    body: Record<string, unknown>;
+  }[] = [];
   const sleeps: number[] = [];
   const deps: EmbedDeps = {
-    fetch: async (_url, init) => {
+    fetch: async (url, init) => {
       const body = JSON.parse(String(init?.body)) as {
         input: string[];
       } & Record<string, unknown>;
-      calls.push({ inputs: body.input, body });
+      const auth = new Headers(init?.headers).get('authorization');
+      calls.push({ url: String(url), auth, inputs: body.input, body });
       expect(init?.signal).toBeInstanceOf(AbortSignal); // every request is timed out
       const result = respond(body.input, calls.length);
       if (result instanceof Error) throw result;
@@ -48,15 +54,15 @@ const ok = (inputs: string[]) =>
   });
 
 beforeEach(() => {
-  process.env.OPENAI_API_KEY = KEY;
+  process.env.GEMINI_API_KEY = KEY;
 });
 afterEach(() => {
-  delete process.env.OPENAI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
 });
 
 describe('embedTexts', () => {
   it('fails safely when no API key is configured, without calling out', async () => {
-    delete process.env.OPENAI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
     const api = fakeApi(ok);
     await expect(embedTexts(['a'], api.deps)).rejects.toMatchObject({
       code: 'not_configured',
@@ -70,12 +76,54 @@ describe('embedTexts', () => {
     const vectors = await embedTexts(['a', 'b', 'c'], api.deps);
     expect(vectors).toEqual([vector(0), vector(1), vector(2)]);
     expect(api.calls[0]?.body).toMatchObject({
-      model: 'text-embedding-3-small',
+      model: 'gemini-embedding-001',
+      dimensions: 1536,
       encoding_format: 'float',
+    });
+    expect(api.calls[0]?.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai/embeddings',
+    );
+    expect(api.calls[0]?.auth).toBe(`Bearer ${KEY}`);
+  });
+
+  // Gemini's real shape: the item at index 0 carries no index field
+  const noFirstIndex = (second: number) => () =>
+    json(200, {
+      data: [
+        { embedding: vector(0) },
+        { index: second, embedding: vector(1) },
+      ],
+    });
+
+  it('treats a missing index on the first item as 0', async () => {
+    const api = fakeApi(noFirstIndex(1));
+    await expect(embedTexts(['a', 'b'], api.deps)).resolves.toEqual([
+      vector(0),
+      vector(1),
+    ]);
+  });
+
+  it.each([
+    ['a duplicate of the implied 0', noFirstIndex(0)],
+    [
+      'no index after the first item',
+      () =>
+        json(200, {
+          data: [
+            { index: 1, embedding: vector(1) },
+            { embedding: vector(0) },
+          ],
+        }),
+    ],
+  ])('rejects a response with %s', async (_label, respond) => {
+    const api = fakeApi(respond);
+    await expect(embedTexts(['a', 'b'], api.deps)).rejects.toMatchObject({
+      code: 'invalid_response',
     });
   });
 
   it('batches by input count and keeps overall order', async () => {
+    expect(MAX_INPUTS_PER_REQUEST).toBe(100);
     const api = fakeApi(ok);
     const texts = Array.from(
       { length: MAX_INPUTS_PER_REQUEST * 2 + 5 },
@@ -101,7 +149,7 @@ describe('embedTexts', () => {
   it.each([
     [
       'a 429 rate limit',
-      () => json(429, { error: { code: 'rate_limit_exceeded' } }),
+      () => json(429, { error: { status: 'RESOURCE_EXHAUSTED' } }),
     ],
     ['a 500', () => json(500, {})],
     ['a 503', () => json(503, {})],
@@ -132,27 +180,25 @@ describe('embedTexts', () => {
     expect(api.calls).toHaveLength(4);
   });
 
-  it.each([
-    [401, { error: { code: 'invalid_api_key' } }, 'http_401'],
-    [400, { error: { code: 'invalid_request' } }, 'http_400'],
-    [429, { error: { code: 'insufficient_quota' } }, 'http_429'],
-    [429, { error: { type: 'insufficient_quota' } }, 'http_429'],
-    [429, { error: { code: 'credit_balance_exhausted' } }, 'http_429'],
-    [
-      429,
-      {
-        error: { code: 'credit_balance_exhausted', type: 'insufficient_quota' },
-      },
-      'http_429',
-    ],
-  ])('does not retry a %i that cannot succeed', async (status, body, code) => {
-    const api = fakeApi(() => json(status, body));
-    await expect(embedTexts(['a'], api.deps)).rejects.toMatchObject({ code });
+  it('gives up on a persistent 429 with a quota message', async () => {
+    const api = fakeApi(() => json(429, {}));
+    await expect(embedTexts(['a'], api.deps)).rejects.toMatchObject({
+      code: 'http_429',
+      message: 'The embedding service quota or rate limit was exceeded',
+    });
+    expect(api.calls).toHaveLength(4);
+  });
+
+  it.each([400, 401, 403])('does not retry a %i', async (status) => {
+    const api = fakeApi(() => json(status, {}));
+    await expect(embedTexts(['a'], api.deps)).rejects.toMatchObject({
+      code: `http_${status}`,
+    });
     expect(api.calls).toHaveLength(1);
   });
 
   it('never puts the key or the response body in the error', async () => {
-    // OpenAI's 401 body quotes part of the key
+    // An error body can quote part of the key
     const api = fakeApi(() =>
       json(401, {
         error: { message: `Incorrect API key provided: ${KEY}`, code: 'x' },
