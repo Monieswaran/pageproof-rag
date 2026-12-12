@@ -4,6 +4,7 @@ import { pool } from './db.js';
 import { errorHandler } from './errors.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { documentsRouter } from './modules/documents/documents.routes.js';
+import { searchRouter } from './modules/retrieval/retrieval.routes.js';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -21,5 +22,6 @@ app.get('/health', async (_req, res) => {
 
 app.use('/auth', authRouter);
 app.use('/documents', documentsRouter);
+app.use('/search', searchRouter);
 
 app.use(errorHandler);

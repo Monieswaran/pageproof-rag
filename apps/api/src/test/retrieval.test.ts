@@ -167,6 +167,22 @@ describe('ranking', () => {
   });
 });
 
+describe('keyword only', () => {
+  it('returns just the word matches, with no vector ranks', async () => {
+    const ada = await newUser('ada@example.com');
+    await newDocument(ada, [
+      { content: 'kettle warranty', off: 1 },
+      { content: 'closest in meaning', off: 0 },
+    ]);
+
+    const hits = await searchChunks(ada, null, 'kettle');
+
+    expect(hits.map((h) => h.content)).toEqual(['kettle warranty']);
+    expect(hits[0]).toMatchObject({ vectorRank: null, distance: null });
+    expect(await searchChunks(ada, null, 'what is it?')).toEqual([]);
+  });
+});
+
 describe('source metadata', () => {
   it('returns what a citation needs, including table headers', async () => {
     const ada = await newUser('ada@example.com');

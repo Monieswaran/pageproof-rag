@@ -1,5 +1,20 @@
 import { CHUNK_OVERLAP_TOKENS, countTokens } from '../indexing/chunking.js';
-import type { ChunkHit } from './retrieval.repository.js';
+import {
+  defaultDeps,
+  embedTexts,
+  EmbeddingError,
+  type EmbedLimits,
+} from '../indexing/embeddings.js';
+import { searchChunks, type ChunkHit } from './retrieval.repository.js';
+
+export const SEARCH_RESULTS = 8;
+/** Someone is waiting: one short try, then keyword-only search. */
+export const QUERY_EMBED_LIMITS: EmbedLimits = {
+  attempts: 1,
+  timeoutMs: 5_000,
+};
+const DEGRADED_NOTICE =
+  'Semantic search is unavailable, so these results match keywords only.';
 
 /** One page of one document, with what a citation needs. */
 export type PageHit = Pick<
@@ -95,4 +110,34 @@ export function mergeByPage(hits: ChunkHit[]): PageHit[] {
       })),
     };
   });
+}
+
+export type SearchResponse = {
+  results: PageHit[];
+  degraded: boolean;
+  notice?: string;
+};
+
+async function embedQuery(query: string): Promise<number[] | null> {
+  try {
+    const [vector] = await embedTexts([query], defaultDeps, QUERY_EMBED_LIMITS);
+    return vector ?? null;
+  } catch (err) {
+    if (!(err instanceof EmbeddingError)) throw err;
+    console.error(`Query embedding failed: ${err.code}`);
+    return null;
+  }
+}
+
+/** The user's best pages for a question. */
+export async function search(
+  userId: string,
+  query: string,
+): Promise<SearchResponse> {
+  const embedding = await embedQuery(query);
+  const hits = await searchChunks(userId, embedding, query);
+  const results = mergeByPage(hits).slice(0, SEARCH_RESULTS);
+  return embedding
+    ? { results, degraded: false }
+    : { results, degraded: true, notice: DEGRADED_NOTICE };
 }

@@ -22,11 +22,18 @@ export class EmbeddingError extends Error {
   }
 }
 
+/** How long one batch may try. Indexing runs in the background, so it can wait. */
+export type EmbedLimits = { attempts: number; timeoutMs: number };
+const INDEXING_LIMITS: EmbedLimits = {
+  attempts: MAX_ATTEMPTS,
+  timeoutMs: REQUEST_TIMEOUT_MS,
+};
+
 export type EmbedDeps = {
   fetch: typeof fetch;
   sleep: (ms: number) => Promise<void>;
 };
-const defaultDeps: EmbedDeps = {
+export const defaultDeps: EmbedDeps = {
   fetch: (...args) => fetch(...args),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
@@ -40,6 +47,7 @@ const defaultDeps: EmbedDeps = {
 export async function embedTexts(
   texts: string[],
   deps: EmbedDeps = defaultDeps,
+  limits: EmbedLimits = INDEXING_LIMITS,
 ): Promise<number[][]> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey)
@@ -47,7 +55,7 @@ export async function embedTexts(
 
   const vectors: number[][] = [];
   for (const batch of toBatches(texts))
-    vectors.push(...(await embedBatch(batch, apiKey, deps)));
+    vectors.push(...(await embedBatch(batch, apiKey, deps, limits)));
   return vectors;
 }
 
@@ -77,9 +85,10 @@ async function embedBatch(
   input: string[],
   apiKey: string,
   deps: EmbedDeps,
+  limits: EmbedLimits,
 ): Promise<number[][]> {
   for (let attempt = 1; ; attempt++) {
-    const last = attempt >= MAX_ATTEMPTS;
+    const last = attempt >= limits.attempts;
     let res: Response;
     try {
       res = await deps.fetch(ENDPOINT, {
@@ -94,7 +103,7 @@ async function embedBatch(
           dimensions: EMBEDDING_DIMENSIONS,
           encoding_format: 'float',
         }),
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(limits.timeoutMs),
       });
     } catch {
       // Network error or timeout: always worth another try

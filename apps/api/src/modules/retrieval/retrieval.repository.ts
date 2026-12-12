@@ -32,13 +32,14 @@ export type ChunkHit = {
  * and the best full-text matches, fused by rank (RRF), since the two scores are
  * not comparable. One statement, so both searches see the same versions.
  * A file uploaded more than once is searched once. Best first.
+ * Without an embedding, only the keyword search runs.
  */
 // shortcut: the HNSW index filters by user after the scan; pgvector's iterative
 // scan (on by default) continues only up to hnsw.max_scan_tuples (20,000), so
 // with far more chunks than that, switch to an exact or per-user search.
 export async function searchChunks(
   userId: string,
-  queryEmbedding: number[],
+  queryEmbedding: number[] | null,
   queryText: string,
 ): Promise<ChunkHit[]> {
   // Keywords match ANY word: requiring all of them misses natural questions.
@@ -57,6 +58,8 @@ export async function searchChunks(
        FROM (
          SELECT id, embedding <=> $2::vector AS distance FROM active_chunks
          WHERE user_id = $1 AND version_id IN (SELECT id FROM u)
+           -- or a null embedding would return arbitrary rows as "nearest"
+           AND $2::vector IS NOT NULL
          ORDER BY embedding <=> $2::vector LIMIT $4
        ) nearest
      ), k AS (
@@ -89,7 +92,7 @@ export async function searchChunks(
      ORDER BY f.score DESC, c.document_id, c.chunk_index`,
     [
       userId,
-      `[${queryEmbedding.join(',')}]`,
+      queryEmbedding && `[${queryEmbedding.join(',')}]`,
       queryText,
       CANDIDATES_PER_SEARCH,
       RRF_K,
