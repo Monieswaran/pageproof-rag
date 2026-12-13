@@ -89,10 +89,7 @@ describe('embedTexts', () => {
   // Gemini's real shape: the item at index 0 carries no index field
   const noFirstIndex = (second: number) => () =>
     json(200, {
-      data: [
-        { embedding: vector(0) },
-        { index: second, embedding: vector(1) },
-      ],
+      data: [{ embedding: vector(0) }, { index: second, embedding: vector(1) }],
     });
 
   it('treats a missing index on the first item as 0', async () => {
@@ -109,10 +106,7 @@ describe('embedTexts', () => {
       'no index after the first item',
       () =>
         json(200, {
-          data: [
-            { index: 1, embedding: vector(1) },
-            { embedding: vector(0) },
-          ],
+          data: [{ index: 1, embedding: vector(1) }, { embedding: vector(0) }],
         }),
     ],
   ])('rejects a response with %s', async (_label, respond) => {
