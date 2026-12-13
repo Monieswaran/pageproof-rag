@@ -61,6 +61,21 @@ export async function listDocuments(
 }
 
 /**
+ * Deletes the user's document; false if they have none with this id. Versions,
+ * pages, tables and chunks (with their embeddings) go with it by cascade.
+ */
+export async function deleteDocument(
+  userId: string,
+  documentId: string,
+): Promise<boolean> {
+  const { rowCount } = await pool.query(
+    'DELETE FROM documents WHERE id = $1 AND user_id = $2',
+    [documentId, userId],
+  );
+  return rowCount === 1;
+}
+
+/**
  * Stores every page and every table and records the page count in one
  * transaction, so a parsed version has all its pages and tables or none.
  * The version stays 'processing': indexing (chunks and embeddings) sets 'ready'.
@@ -75,6 +90,15 @@ export async function saveVersionPages(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    // Document before version, as DELETE locks them: the second update of the
+    // version below re-checks its foreign key, which would deadlock otherwise.
+    await client.query(
+      `SELECT 1 FROM documents d
+       JOIN document_versions v ON v.document_id = d.id AND v.user_id = d.user_id
+       WHERE v.id = $1 AND v.user_id = $2
+       FOR UPDATE OF d`,
+      [versionId, userId],
+    );
     await client.query(
       `INSERT INTO document_pages (version_id, document_id, user_id, page_number, content)
        SELECT v.id, v.document_id, v.user_id, p.page_number, p.content

@@ -101,6 +101,12 @@ export function DocumentLibrary() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteNotice, setDeleteNotice] = useState('');
+  // A poll sent before a delete can answer after it: never show these again
+  const deletedIds = useRef(new Set<string>());
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   async function load() {
     try {
@@ -110,14 +116,16 @@ export function DocumentLibrary() {
       const { documents } = (await res.json()) as {
         documents: DocumentSummary[];
       };
-      setLibrary({ state: 'loaded', documents });
+      setLibrary({
+        state: 'loaded',
+        documents: documents.filter((d) => !deletedIds.current.has(d.id)),
+      });
     } catch {
       setLibrary({ state: 'error' });
     }
   }
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; later loads follow uploads
   }, []);
@@ -138,6 +146,8 @@ export function DocumentLibrary() {
     event.target.value = ''; // so picking the same file again still fires change
     if (!file) return;
     setNotice('');
+    setDeleteNotice('');
+    setDeleteError(null);
     const invalid = checkFile(file);
     setError(invalid);
     if (invalid) return;
@@ -157,6 +167,40 @@ export function DocumentLibrary() {
         `“${file.name}” uploaded. It is being indexed and can be searched once it shows Processed.`,
       );
     await load();
+  }
+
+  async function onDelete({ id, filename }: DocumentSummary) {
+    if (
+      !window.confirm(
+        `Permanently delete “${filename}”? This cannot be undone.`,
+      )
+    )
+      return;
+    setDeletingId(id);
+    setDeleteError(null);
+    setDeleteNotice('');
+    setNotice('');
+    setError(null);
+    const res = await fetch(`/api/documents/${id}`, { method: 'DELETE' }).catch(
+      () => null,
+    );
+    setDeletingId(null);
+    if (res?.status === 401) return router.replace('/login');
+    // 404: already deleted, for example in another tab
+    if (!res?.ok && res?.status !== 404)
+      return setDeleteError(`“${filename}” could not be deleted. Try again.`);
+    deletedIds.current.add(id);
+    setLibrary((current) =>
+      current.state === 'loaded'
+        ? {
+            state: 'loaded',
+            documents: current.documents.filter((d) => d.id !== id),
+          }
+        : current,
+    );
+    setDeleteNotice(`“${filename}” was deleted.`);
+    // The row and its focused button are gone
+    headingRef.current?.focus();
   }
 
   const uploading = progress !== null;
@@ -234,10 +278,40 @@ export function DocumentLibrary() {
       </section>
 
       <section aria-labelledby="library-heading" className="mt-10">
-        <h2 id="library-heading" className="text-2xl font-bold">
+        <h2
+          ref={headingRef}
+          id="library-heading"
+          tabIndex={-1}
+          className="text-2xl font-bold"
+        >
           Your library
         </h2>
-        <LibraryBody library={library} onRetry={load} />
+        <p
+          role="alert"
+          className={
+            deleteError
+              ? 'mt-4 border-l-2 border-red-700 pl-3 text-sm font-bold text-red-800'
+              : 'sr-only'
+          }
+        >
+          {deleteError}
+        </p>
+        <p
+          aria-live="polite"
+          className={
+            deleteNotice
+              ? 'mt-4 border-l-2 border-teal pl-3 text-sm font-bold'
+              : 'sr-only'
+          }
+        >
+          {deleteNotice}
+        </p>
+        <LibraryBody
+          library={library}
+          onRetry={load}
+          deletingId={deletingId}
+          onDelete={onDelete}
+        />
       </section>
     </>
   );
@@ -246,9 +320,13 @@ export function DocumentLibrary() {
 function LibraryBody({
   library,
   onRetry,
+  deletingId,
+  onDelete,
 }: {
   library: Library;
   onRetry: () => void;
+  deletingId: string | null;
+  onDelete: (doc: DocumentSummary) => void;
 }) {
   if (library.state === 'loading')
     return (
@@ -317,6 +395,15 @@ function LibraryBody({
           >
             {statusLabel[doc.status]}
           </span>
+          <button
+            type="button"
+            onClick={() => onDelete(doc)}
+            disabled={deletingId !== null}
+            aria-label={`Delete ${doc.filename}`}
+            className="self-start rounded-control border border-red-700 px-3 py-1.5 text-sm font-bold text-red-800 hover:bg-red-50 disabled:opacity-60 sm:self-auto"
+          >
+            {deletingId === doc.id ? 'Deleting…' : 'Delete'}
+          </button>
         </li>
       ))}
     </ul>
