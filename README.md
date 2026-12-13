@@ -124,7 +124,7 @@ The first run downloads images and packages, then builds, so it takes a while. K
 ### 4. Check that it works
 
 1. Open http://localhost:3000/api/health. Expect `{"status":"ok","db":"ok"}`.
-2. Open http://localhost:3000 and sign up with any email address and a password of at least 8 characters (at most 72 bytes).
+2. Open http://localhost:3000 and sign up with any email address and a password of at least 8 characters (at most 72 bytes). Then log out and log in again with the same details.
 3. On **Documents**, upload a PDF that has selectable text (scans are not supported), up to 20 MB.
 4. Wait for the status to change from **Processing** to **Processed**.
 5. On **Chat**, ask about something you know is in the PDF. Expect an answer that cites the file name, page and a quote. It can take a minute.
@@ -152,6 +152,8 @@ The API is not published: it is reached through the web app at `/api`.
 | The API cannot log in to Postgres after a password edit | The database keeps the password it was created with. Put the original password back in `.env` and run step 3 again. See the warning below before considering a reset |
 | The API container exited for another reason             | See `docker compose -f docker-compose.yml logs api`. If the database was still starting, run step 3 again                                                            |
 | You have another clone of this repository               | All clones share one project name, so also the containers and database. Add `-p some-other-name` to every `docker compose` command to keep them apart                |
+
+**Gemini free-tier limit.** During testing, Gemini's free tier for the configured answer model (`gemini-3.8-flash`) allowed 20 answer-generation requests per day per Google Cloud project. Once the quota is exhausted, chat requests may fail with "The answer service quota or rate limit was exceeded" (Gemini returns 429) until the quota resets. Limits may vary by model, account and provider policy.
 
 > **Warning: destructive reset.** `docker compose -f docker-compose.yml down -v` permanently deletes the database, including every account and uploaded document. It does not fix a mistyped password without losing that data. Use it only if you no longer need any of it.
 
