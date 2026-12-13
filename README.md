@@ -51,7 +51,7 @@ Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are
 
 Upload a PDF on **Documents**, wait for **Processed**, then ask on **Chat**. Each question stands alone; no history is saved.
 
-1. Hybrid search picks up to 8 pages. A page is used if a word matched it or it is close enough in meaning; with none, Gemini is not asked.
+1. Hybrid search picks up to 8 pages. A page is used if a word matched it or it is close enough in meaning; with none, Gemini is not asked. The exception: a plain question about who the document is about or by ("What is my name?", "Who is the candidate?") is then asked about the closest page alone, because such questions rarely resemble the text that answers them. Only a fixed list of words counts, so "What is the name of the capital of France?" is still refused without asking.
 2. `gemini-3.8-flash` answers from those pages only, with a quote for every `[n]`.
 3. The API checks that each quote is on the page it cites, and takes the file name and page number from the database. An answer with any unsupported marker is not shown.
 
