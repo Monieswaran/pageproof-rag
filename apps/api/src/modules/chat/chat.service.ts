@@ -217,6 +217,43 @@ export type ChatResponse = ChatAnswer & {
 export const pickEvidence = (pages: PageHit[]) =>
   pages.filter(isEvidence).slice(0, SEARCH_RESULTS);
 
+/**
+ * "What is my name?" shares no word with the page holding the name and is far
+ * from it in meaning, so such a question may still be asked about one page.
+ */
+// shortcut: a closed list of English words, so any other phrasing is refused;
+// better query embeddings would replace this rule.
+const IDENTITY_WORDS = new Set([
+  'name',
+  'names',
+  'author',
+  'authors',
+  'who',
+  'whose',
+]);
+/** The only other words such a question may hold: none of them names a topic. */
+const FILLER_WORDS = new Set(
+  'a an the is are was s of in on for from this that me my your his her their what tell give list please full candidate applicant person resume cv document file written wrote owner'.split(
+    ' ',
+  ),
+);
+
+/** Asks only who the document is about or by: "name of the capital" does not. */
+export function isIdentityQuestion(question: string): boolean {
+  const words = question.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return (
+    words.some((w) => IDENTITY_WORDS.has(w)) &&
+    words.every((w) => IDENTITY_WORDS.has(w) || FILLER_WORDS.has(w))
+  );
+}
+
+/** The pages to ask about: those that pass, else the closest for identity questions. */
+export function evidenceFor(question: string, pages: PageHit[]) {
+  const picked = pickEvidence(pages);
+  if (picked.length || !isIdentityQuestion(question)) return picked;
+  return pages.slice(0, 1);
+}
+
 /** One question over the user's own active documents. */
 export async function ask(
   userId: string,
@@ -229,7 +266,7 @@ export async function ask(
     Infinity,
   );
   // [n] numbers this list, both in the prompt and in the citation check
-  const pages = pickEvidence(results);
+  const pages = evidenceFor(question, results);
   const answer =
     results.length && !pages.length
       ? noEvidence('weak_evidence')

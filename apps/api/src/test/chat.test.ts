@@ -3,6 +3,7 @@ import {
   answerFromPages,
   buildMessages,
   checkReply,
+  evidenceFor,
   isEvidence,
   MAX_DISTANCE,
   pickEvidence,
@@ -340,6 +341,45 @@ describe('isEvidence', () => {
       expect(isEvidence(page({ keywordMatch, distance }))).toBe(kept);
     },
   );
+});
+
+describe('evidenceFor', () => {
+  const weak = page({ pageNumber: 1, keywordMatch: false, distance: 0.6 });
+  const weaker = page({ pageNumber: 2, keywordMatch: false, distance: 0.7 });
+  const strong = page({ pageNumber: 3, keywordMatch: false, distance: 0.3 });
+
+  it.each([
+    'What is the name?',
+    'What is my name?',
+    'What is the name in my resume?',
+    "What is the candidate's NAME?",
+    'Who is the candidate?',
+    'Whose resume is this?',
+    'Who’s the author?',
+    'List the names',
+  ])('takes only the closest page for %s', (q) => {
+    expect(evidenceFor(q, [weak, weaker])).toEqual([weak]);
+  });
+
+  it.each([
+    'What is the capital of France?',
+    'What is the name of the capital of France?',
+    'Who won the world cup?',
+    'Whose idea was democracy?',
+    'What is the filename or username?',
+    'Summarise the whole thing',
+    'To whom is it addressed?',
+  ])('takes no weak page for %s', (q) => {
+    expect(evidenceFor(q, [weak, weaker])).toEqual([]);
+  });
+
+  it('does not fall back when a page passes on its own', () => {
+    expect(evidenceFor('What is the name?', [weak, strong])).toEqual([strong]);
+  });
+
+  it('has nothing to fall back on without pages', () => {
+    expect(evidenceFor('What is the name?', [])).toEqual([]);
+  });
 });
 
 describe('pickEvidence', () => {

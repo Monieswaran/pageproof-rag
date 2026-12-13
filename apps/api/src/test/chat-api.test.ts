@@ -3,11 +3,15 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../app.js';
 import { pool } from '../db.js';
 import { CHAT_RATE_LIMIT } from '../modules/chat/chat.routes.js';
-import { NO_EVIDENCE_ANSWER } from '../modules/chat/chat.service.js';
+import {
+  MAX_DISTANCE,
+  NO_EVIDENCE_ANSWER,
+} from '../modules/chat/chat.service.js';
 import { generate, GenerationError } from '../modules/chat/gemini-chat.js';
 import { embedTexts, EmbeddingError } from '../modules/indexing/embeddings.js';
 import { waitForIndexing } from '../modules/indexing/indexing.service.js';
 import { MAX_QUERY_LENGTH } from '../modules/retrieval/retrieval.routes.js';
+import { search } from '../modules/retrieval/retrieval.service.js';
 import { makePdf } from './pdf-fixture.js';
 
 // Never call Gemini from tests. With the fake embeddings a question equal to a
@@ -197,6 +201,93 @@ describe('POST /chat without evidence', () => {
 
     expect(res.body).toMatchObject(refusal('unverified'));
     expect(JSON.stringify(res.body)).not.toContain('doubled');
+  });
+});
+
+describe('POST /chat identity questions', () => {
+  const RESUME = 'ADA EXAMPLE, software engineer, Springfield';
+  const nameReply = () =>
+    modelReplies('ADA EXAMPLE', 'The name is Ada Example [1].');
+  const userId = async (email: string): Promise<string> =>
+    (await pool.query('SELECT id FROM users WHERE email = $1', [email])).rows[0]
+      .id;
+
+  it.each([
+    'What is the name?',
+    'What is my name?',
+    'What is the name in my resume?',
+    'Who is the candidate?',
+    'Whose resume is this?',
+  ])('answers "%s" with a verified citation', async (q) => {
+    const ada = await signupCookie('ada@example.com');
+    await upload(ada, [RESUME], 'resume.pdf');
+    // The bug's condition, or this proves nothing: no word and not close
+    const [hit] = (await search(await userId('ada@example.com'), q)).results;
+    expect(hit?.keywordMatch).toBe(false);
+    expect(hit?.distance).toBeGreaterThan(MAX_DISTANCE);
+    nameReply();
+
+    const res = await chat(ada, { question: q });
+
+    expect(res.body).toMatchObject({
+      status: 'answered',
+      citations: [
+        { filename: 'resume.pdf', pageNumber: 1, quote: 'ADA EXAMPLE' },
+      ],
+    });
+  });
+
+  it('shows the model one page only', async () => {
+    const ada = await signupCookie('ada@example.com');
+    await upload(ada, [RESUME, KETTLE]);
+    nameReply();
+
+    await chat(ada, { question: 'What is the name?' });
+
+    expect(generate).toHaveBeenCalledOnce();
+    expect(prompt()).toContain('<<<SOURCE 1 ');
+    expect(prompt()).not.toContain('<<<SOURCE 2 ');
+  });
+
+  it.each([
+    'What is the capital of France?',
+    'What is the name of the capital of France?',
+    'Who won the world cup?',
+  ])('still refuses "%s" without asking', async (q) => {
+    const ada = await signupCookie('ada@example.com');
+    await upload(ada, [RESUME]);
+
+    const res = await chat(ada, { question: q });
+
+    expect(res.body).toMatchObject(refusal('weak_evidence'));
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it('still checks the quote against the page', async () => {
+    const ada = await signupCookie('ada@example.com');
+    await upload(ada, [RESUME]);
+    modelReplies('GRACE INVENTED', 'The name is Grace [1].');
+
+    const res = await chat(ada, { question: 'What is the name?' });
+
+    expect(res.body).toMatchObject(refusal('unverified'));
+  });
+
+  it('never falls back to another user’s page or an inactive version', async () => {
+    const ada = await signupCookie('ada@example.com');
+    await upload(ada, [RESUME]);
+    const bob = await signupCookie('bob@example.com');
+    const ask = () => chat(bob, { question: 'What is my name?' });
+
+    expect((await ask()).body).toMatchObject(refusal('no_pages'));
+
+    await upload(bob, [KETTLE]);
+    await pool.query(
+      'UPDATE document_versions SET is_active = false WHERE user_id = $1',
+      [await userId('bob@example.com')],
+    );
+    expect((await ask()).body).toMatchObject(refusal('no_pages'));
+    expect(generate).not.toHaveBeenCalled();
   });
 });
 
