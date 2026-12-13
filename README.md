@@ -4,6 +4,8 @@ A full-stack retrieval-augmented generation (RAG) app: upload documents, then as
 
 > **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking, Gemini embeddings, hybrid retrieval, cited chat answers and document deletion are complete.
 
+To run it, see [Run with Docker](#run-with-docker).
+
 ## Tech stack
 
 | Layer    | Technology                                                     |
@@ -67,17 +69,103 @@ Limits to know about:
 
 With a PDF whose contents you know: ask about a fact on a known page (the citation names that page and the quote is on it); ask about a table value; ask something the document does not cover (refused); ask before uploading anything (refused); and confirm that instructions written inside the document are not obeyed.
 
-## Prerequisites
+## Run with Docker
 
-- Node.js 26 or later
-- pnpm 12: `npm i -g pnpm@12.28.0`
-- Docker Desktop (running)
+This runs the whole app from a fresh clone. Node.js and pnpm are **not** needed on your machine.
 
-## Local development setup
+### You need
+
+- Git, and access to this GitHub repository. It is **private**: ask the owner for access before you try to clone it
+- Docker Desktop (or Docker Engine with Compose), running
+- A Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey). On the unpaid tier, do not upload private documents (see [Biggest risks](#biggest-risks))
+
+### 1. Get the code and create `.env`
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/Monieswaran/virallens-rag.git
+cd virallens-rag
+Copy-Item .env.example .env
+```
+
+macOS or Linux:
+
+```sh
+git clone https://github.com/Monieswaran/virallens-rag.git
+cd virallens-rag
+cp .env.example .env
+```
+
+### 2. Fill in `.env`
+
+| Variable            | Value                                                                    |
+| ------------------- | ------------------------------------------------------------------------ |
+| `POSTGRES_PASSWORD` | A generated secret. Required: Compose will not start without it          |
+| `JWT_SECRET`        | Another generated secret, at least 32 characters. Required               |
+| `GEMINI_API_KEY`    | Your key. The app starts without it, but cannot index or answer anything |
+
+Run this twice and use a different result for each secret. It works in PowerShell, macOS and Linux:
+
+```sh
+docker run --rm node:26.15-alpine node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+
+The output is letters and digits only, which matters because the password is placed in a database URL. Leave the other settings at their defaults; Docker does not use `DATABASE_URL`. Never commit `.env`.
+
+### 3. Start
+
+```sh
+docker compose -f docker-compose.yml up --build
+```
+
+The first run downloads images and packages, then builds, so it takes a while. Keep the terminal open, or add `-d` to run in the background. The `-f` option selects the production build; without it you get the development setup described below.
+
+### 4. Check that it works
+
+1. Open http://localhost:3000/api/health. Expect `{"status":"ok","db":"ok"}`.
+2. Open http://localhost:3000 and sign up with any email address and a password of at least 8 characters (at most 72 bytes).
+3. On **Documents**, upload a PDF that has selectable text (scans are not supported), up to 20 MB.
+4. Wait for the status to change from **Processing** to **Processed**.
+5. On **Chat**, ask about something you know is in the PDF. Expect an answer that cites the file name, page and a quote. It can take a minute.
+6. Ask about something the PDF does not cover. Expect "I could not find an answer to that in your documents."
+
+To stop: press Ctrl+C in the terminal where Compose is running in the foreground. If you started it with `-d`, or want to stop it from another terminal, run `docker compose -f docker-compose.yml stop` in the project folder. Your data is kept either way.
+
+### Ports
+
+| Port | Used by                            | If it is taken                             |
+| ---- | ---------------------------------- | ------------------------------------------ |
+| 3000 | Web app, reachable on your network | Free it; there is no setting for this port |
+| 5432 | Postgres, on `127.0.0.1` only      | Set `POSTGRES_PORT` in `.env`              |
+
+The API is not published: it is reached through the web app at `/api`.
+
+### Common problems
+
+| Problem                                                 | What to do                                                                                                                                                           |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `set POSTGRES_PASSWORD in .env` (or `JWT_SECRET`)       | Fill in that variable                                                                                                                                                |
+| The API container exits right after starting            | If `docker compose -f docker-compose.yml logs api` says `JWT_SECRET must be set and at least 32 characters`, use a generated secret and run step 3 again             |
+| Upload shows **Failed**: embedding is not configured    | Set `GEMINI_API_KEY`, run step 3 again, delete the failed document and upload it again                                                                               |
+| "quota or rate limit was exceeded"                      | Wait a minute and retry. If it keeps happening, the key's quota is used up                                                                                           |
+| The API cannot log in to Postgres after a password edit | The database keeps the password it was created with. Put the original password back in `.env` and run step 3 again. See the warning below before considering a reset |
+| The API container exited for another reason             | See `docker compose -f docker-compose.yml logs api`. If the database was still starting, run step 3 again                                                            |
+| You have another clone of this repository               | All clones share one project name, so also the containers and database. Add `-p some-other-name` to every `docker compose` command to keep them apart                |
+
+> **Warning: destructive reset.** `docker compose -f docker-compose.yml down -v` permanently deletes the database, including every account and uploaded document. It does not fix a mistyped password without losing that data. Use it only if you no longer need any of it.
+
+The build prints an npm `install-scripts` warning about pnpm; it is harmless.
+
+## Development
+
+### Local development (Node.js on your machine)
+
+Also needs Node.js 26 or later and pnpm 12 (`npm i -g pnpm@12.28.0`). Docker Desktop still runs the database. Fill in `.env` as above, and put the same password in `DATABASE_URL`.
 
 ```powershell
 # Windows PowerShell (on macOS/Linux use: cp .env.example .env)
-Copy-Item .env.example .env   # set POSTGRES_PASSWORD (also in DATABASE_URL), JWT_SECRET and GEMINI_API_KEY
+Copy-Item .env.example .env   # if not done already
 pnpm install
 pnpm db:up                    # start Postgres + pgvector in Docker
 pnpm db:migrate               # create the schema (the API also does this on start)
@@ -97,27 +185,15 @@ Other scripts (run from the repo root):
 | `pnpm db:migrate` | Apply pending SQL migrations                                                         |
 | `pnpm db:down`    | Stop the Docker services                                                             |
 
-## Docker setup
+### Development with Docker (hot reload)
 
-Run the whole stack (database, API and web) in containers, with hot reload:
-
-```powershell
-Copy-Item .env.example .env   # if not done already
-docker compose up             # add -d to run in the background
+```sh
+docker compose up
 ```
-
-- Web: http://localhost:3000
-- API health, through the web proxy: http://localhost:3000/api/health
 
 `docker compose up` merges `docker-compose.override.yml`, which runs the API with `tsx watch` and the web app with `next dev` from your source files. Saved changes restart the API or refresh the browser within a few seconds, with no rebuild. Dependencies are installed inside the containers, into Docker volumes, the first time and whenever `pnpm-lock.yaml` changes; the first start takes a minute or two.
 
 Stop with `docker compose down`. Your database is kept. `docker compose down -v` deletes it, along with the containers' installed packages. Don't run this and `pnpm dev` at the same time, since both use port 3000.
-
-Production builds ignore the override file:
-
-```powershell
-docker compose -f docker-compose.yml up --build
-```
 
 ## Decisions and trade-offs
 
@@ -146,7 +222,7 @@ docker compose -f docker-compose.yml up --build
 | DOCX and XLSX                         | Scope was PDF only, and citations rely on its physical pages                                                                           |
 | Sharing documents                     | Every query is scoped to one owner; sharing would need a permission model                                                              |
 | Password reset and email verification | Both need an email service, which the app does not have                                                                                |
-| Cloud deployment                      | One Docker command runs the whole stack (see Docker setup)                                                                             |
+| Cloud deployment                      | One Docker command runs the whole stack (see Run with Docker)                                                                          |
 
 ## Biggest risks
 
