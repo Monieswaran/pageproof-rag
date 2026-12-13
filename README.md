@@ -13,7 +13,7 @@ A full-stack retrieval-augmented generation (RAG) app: upload documents, then as
 | Database | PostgreSQL 16 with the `pgvector` extension                    |
 | Tooling  | pnpm workspaces, ESLint, strict TypeScript, Docker Compose     |
 
-No LangChain or prebuilt RAG templates: the RAG pipeline is written by hand.
+No LangChain or prebuilt RAG templates: the RAG pipeline is written by hand. How AI tools were used to build it, and where they were wrong: [docs/AI_SETUP.md](docs/AI_SETUP.md).
 
 ## Architecture
 
@@ -60,7 +60,7 @@ Limits to know about:
 
 - A matching quote shows the text is on that page, not that it supports the claim.
 - Document text is treated as untrusted and the model has no tools, but a hostile document could still skew the wording of an answer.
-- Answers often take 20–50 seconds and can take over 90, which fails with a timeout. Gemini also returns temporary 503 errors: the API retries once within the same 90 seconds, then **Try again** is offered.
+- Answers take seconds to about a minute (see Biggest risks) and can take over 90 seconds, which fails with a timeout. Gemini also returns temporary 503 errors: the API retries once within the same 90 seconds, then **Try again** is offered.
 - With Docker, restart the web container after editing `next.config.ts` (`docker compose restart web`): the running dev server does not pick it up.
 
 ### Manual check
@@ -69,7 +69,7 @@ With a PDF whose contents you know: ask about a fact on a known page (the citati
 
 ## Prerequisites
 
-- Node.js 22 or later
+- Node.js 26 or later
 - pnpm 12: `npm i -g pnpm@12.28.0`
 - Docker Desktop (running)
 
@@ -119,17 +119,57 @@ Production builds ignore the override file:
 docker compose -f docker-compose.yml up --build
 ```
 
+## Decisions and trade-offs
+
+| Decision                                                                   | Why                                                                    | What it costs                                                                                                |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| PDFs stored as `bytea` in Postgres                                         | No disk state: deleting a document is one cascading delete             | Each file (up to 20 MB) is stored in the database, with its text and embeddings                              |
+| `pgvector` in the same Postgres                                            | One place to filter by `user_id` and to delete                         | The vector index filters by user after its scan, so a very large shared index would need another search plan |
+| Vector and full-text search, fused by rank                                 | Vector search alone is weak on exact values, such as numbers in tables | Two searches per question; keyword matching is English only                                                  |
+| Chunks never cross a page (up to 500 tokens, about 50 overlap)             | Every citation has an exact page number                                | Text split across two pages is never in one chunk                                                            |
+| Refuse below a relevance cutoff, and check every quote                     | A wrong answer is worse than no answer                                 | Some answerable questions are refused; an answer with any unsupported marker is dropped whole                |
+| Document text is untrusted data in the prompt                              | An uploaded PDF can carry instructions (prompt injection)              | Reduces the risk, does not remove it                                                                         |
+| Gemini free tier instead of OpenAI, through its OpenAI-compatible endpoint | A demo at no cost                                                      | Rate limits, variable latency, and data-use terms unfit for private documents (see Risks)                    |
+| Same-origin `/api` proxy and an httpOnly, SameSite=Lax JWT cookie          | Needs no CORS setup and no CSRF tokens                                 | The API is only meant to be reached through the web app                                                      |
+| Indexing queue inside the API process                                      | No queue service to run; parsed uploads are picked up again on restart | One API process per database                                                                                 |
+
+**Identity-question fallback.** "What is my name?" about a résumé was refused: the page holding the name shares no word with the question and is far from it in meaning. So when no page passes the cutoff, a plain identity question is asked about the closest page alone. It must contain `name`, `author`, `who` or `whose` (or a plural) and otherwise only words from a short fixed list. The cutoff and the quote check are unchanged.
+
+## Not built, and why
+
+| Not built                             | Why                                                                                                                                    |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| New versions of a document            | The schema supports them (`activate_document_version`, the `active_chunks` view), but no re-upload endpoint or UI was wired up in time |
+| Streaming answers                     | An answer is shown only after all its citations are checked, so it has to be complete first                                            |
+| Chat history                          | Kept to single question and answer to limit scope; the `chats` and `messages` tables are unused                                        |
+| OCR for scanned PDFs                  | Only the PDF text layer is read; OCR is a separate pipeline. A scan is marked failed with a reason                                     |
+| DOCX and XLSX                         | Scope was PDF only, and citations rely on its physical pages                                                                           |
+| Sharing documents                     | Every query is scoped to one owner; sharing would need a permission model                                                              |
+| Password reset and email verification | Both need an email service, which the app does not have                                                                                |
+| Cloud deployment                      | One Docker command runs the whole stack (see Docker setup)                                                                             |
+
+## Biggest risks
+
+- **Data use.** If the API key's Google Cloud project has no active billing (the unpaid tier), Google uses submitted content and responses to improve its products and machine learning, and human reviewers may read them after they are disconnected from the account ([terms](https://ai.google.dev/gemini-api/terms)). The unpaid tier may not be used to serve users in the EEA, Switzerland or the UK. Indexing sends every chunk of an uploaded file, and each question that reaches the model sends its retrieved pages. Do not upload private documents on the unpaid tier; production needs the paid tier, where content is not used to improve products and is logged for a limited time to detect misuse.
+- **Latency and rate limits.** In requests traced during development, answer generation was about 94–99% of the time and took roughly 4 to 62 seconds; a call can pass the 90 second timeout. Quick successive questions can hit Gemini's rate limit (429), which answer generation does not retry.
+- **Citations are checked for existence, not meaning.** A quote must be on the cited page, but not every claim has to follow from it.
+- **Prompt injection.** The model has no tools and its answer is shown as plain text, but a hostile document could still skew the wording.
+- **Resource abuse.** There are no per-user upload quotas and no page or time limit on PDF parsing, which runs in the API process. `POST /search` has no rate limit.
+- **Identity fallback.** English only; with many documents the closest page may come from the wrong file.
+- **Sessions cannot be revoked.** Logout clears the cookie, but a copied token stays valid until it expires (1 hour by default).
+
 ## Implementation status
 
 - [x] pnpm monorepo, strict TypeScript, ESLint
 - [x] Next.js landing page with Tailwind
 - [x] Express API with a database-backed health check
 - [x] PostgreSQL 16 + pgvector via Docker Compose
-- [x] Database schema with migrations, per-user ownership, document versions, cascading deletes and integration tests
+- [x] Database schema with migrations, per-user ownership, document versions (schema only), cascading deletes and integration tests
 - [x] User authentication (email and password, JWT session cookie, protected pages, integration tests)
 - [x] PDF upload (stored as `bytea` in Postgres) and document library
 - [x] Page-aware PDF text extraction (`pdfjs-dist`, one `document_pages` row per page)
+- [x] Table detection, stored per page with a generated summary
 - [x] Token-aware chunking (per page, tables as labelled chunks) and Gemini `gemini-embedding-001` embeddings (1536 dimensions) stored with pgvector
 - [x] Hybrid retrieval (vector and full-text, fused by rank), merged by page
-- [x] Chat with cited answers
+- [x] Chat with cited answers, with a narrow fallback for identity questions
 - [x] Permanent document deletion
