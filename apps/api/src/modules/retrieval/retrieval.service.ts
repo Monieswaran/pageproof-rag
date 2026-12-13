@@ -29,6 +29,10 @@ export type PageHit = Pick<
   | 'score'
 > & {
   content: string;
+  /** Smallest cosine distance of the page's chunks; null if only keywords found it. */
+  distance: number | null;
+  /** Whether the keyword search found any of its chunks. */
+  keywordMatch: boolean;
   /** The matched chunks, in page order. */
   chunks: Pick<
     ChunkHit,
@@ -101,6 +105,14 @@ export function mergeByPage(hits: ChunkHit[]): PageHit[] {
       pageNumber: best.pageNumber,
       score: best.score,
       content,
+      distance: page.reduce<number | null>(
+        (min, c) =>
+          c.distance === null || (min !== null && min <= c.distance)
+            ? min
+            : c.distance,
+        null,
+      ),
+      keywordMatch: page.some((c) => c.keywordRank !== null),
       chunks: ordered.map((c) => ({
         chunkId: c.chunkId,
         chunkIndex: c.chunkIndex,
@@ -129,14 +141,15 @@ async function embedQuery(query: string): Promise<number[] | null> {
   }
 }
 
-/** The user's best pages for a question. */
+/** The user's best pages for a question, at most `limit` of them. */
 export async function search(
   userId: string,
   query: string,
+  limit = SEARCH_RESULTS,
 ): Promise<SearchResponse> {
   const embedding = await embedQuery(query);
   const hits = await searchChunks(userId, embedding, query);
-  const results = mergeByPage(hits).slice(0, SEARCH_RESULTS);
+  const results = mergeByPage(hits).slice(0, limit);
   return embedding
     ? { results, degraded: false }
     : { results, degraded: true, notice: DEGRADED_NOTICE };

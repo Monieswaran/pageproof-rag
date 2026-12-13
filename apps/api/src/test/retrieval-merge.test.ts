@@ -67,6 +67,18 @@ describe('mergeByPage', () => {
     expect(pages[0]?.content).toBe('p2 text\n\np2 table');
   });
 
+  it('keeps the closest distance and whether any word matched', () => {
+    const [page] = mergeByPage([
+      hit({ chunkIndex: 0, distance: null, keywordRank: 1 }),
+      hit({ chunkIndex: 1, distance: 0.4 }),
+      hit({ chunkIndex: 2, distance: 0.2 }),
+    ]);
+    const [far] = mergeByPage([hit({ distance: null })]);
+
+    expect(page).toMatchObject({ distance: 0.2, keywordMatch: true });
+    expect(far).toMatchObject({ distance: null, keywordMatch: false });
+  });
+
   it('keeps what a citation needs', () => {
     const table = hit({
       chunkId: '8',
@@ -88,6 +100,8 @@ describe('mergeByPage', () => {
         pageNumber: 4,
         score: 0.01,
         content: 'text',
+        distance: 0,
+        keywordMatch: false,
         chunks: [
           {
             chunkId: '8',

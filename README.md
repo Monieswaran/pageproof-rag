@@ -2,7 +2,7 @@
 
 A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
 
-> **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking and Gemini embeddings are complete. Retrieval and chat are **not implemented yet**.
+> **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking, Gemini embeddings, hybrid retrieval and cited chat answers are complete.
 
 ## Tech stack
 
@@ -13,7 +13,7 @@ A full-stack retrieval-augmented generation (RAG) app: upload documents, then as
 | Database | PostgreSQL 16 with the `pgvector` extension                    |
 | Tooling  | pnpm workspaces, ESLint, strict TypeScript, Docker Compose     |
 
-No LangChain or prebuilt RAG templates: the RAG pipeline will be written by hand.
+No LangChain or prebuilt RAG templates: the RAG pipeline is written by hand.
 
 ## Architecture
 
@@ -42,8 +42,29 @@ The browser only talks to the web app: `/api/*` is forwarded to the API on the s
 | `GET /auth/me`      | The signed-in user, or 401                                                                                                                                                                                                                                                              |
 | `POST /documents`   | Raw PDF body (`Content-Type: application/pdf`, URI-encoded name in `X-Filename`), max 20 MB: stores it in Postgres and extracts each page's text (201, `status` `processing`, or `failed` if unreadable); chunking and embedding then run in the background and set `ready` or `failed` |
 | `GET /documents`    | The signed-in user's documents: name, size, upload date, status, page count, failure reason. Never the file bytes                                                                                                                                                                       |
+| `POST /search`      | `{ query }` (1–1000 characters): the 8 best pages from hybrid vector and keyword search over your active documents; `degraded: true` when only keywords could be used                                                                                                                   |
+| `POST /chat`        | `{ question }`: one answer with citations (file name, page, quote), or `no_evidence`. 20 questions per 15 minutes per user; 502/503/504 when Gemini fails                                                                                                                               |
 
 Sessions are a signed JWT in an httpOnly, SameSite=Lax cookie. Failed logins are rate-limited per email. The `/documents` routes need a session and only ever see the caller's own documents; uploads are checked for the `.pdf` extension, the PDF MIME type and the `%PDF-` file signature.
+
+## Asking questions
+
+Upload a PDF on **Documents**, wait for **Processed**, then ask on **Chat**. Each question stands alone; no history is saved.
+
+1. Hybrid search picks up to 8 pages. A page is used if a word matched it or it is close enough in meaning; with none, Gemini is not asked.
+2. `gemini-3.8-flash` answers from those pages only, with a quote for every `[n]`.
+3. The API checks that each quote is on the page it cites, and takes the file name and page number from the database. An answer with any unsupported marker is not shown.
+
+Limits to know about:
+
+- A matching quote shows the text is on that page, not that it supports the claim.
+- Document text is treated as untrusted and the model has no tools, but a hostile document could still skew the wording of an answer.
+- Answers often take 20–50 seconds and can take over 90, which fails with a timeout. Gemini also returns temporary 503 errors: the API retries once within the same 90 seconds, then **Try again** is offered.
+- With Docker, restart the web container after editing `next.config.ts` (`docker compose restart web`): the running dev server does not pick it up.
+
+### Manual check
+
+With a PDF whose contents you know: ask about a fact on a known page (the citation names that page and the quote is on it); ask about a table value; ask something the document does not cover (refused); ask before uploading anything (refused); and confirm that instructions written inside the document are not obeyed.
 
 ## Prerequisites
 
@@ -108,5 +129,5 @@ docker compose -f docker-compose.yml up --build
 - [x] PDF upload (stored as `bytea` in Postgres) and document library
 - [x] Page-aware PDF text extraction (`pdfjs-dist`, one `document_pages` row per page)
 - [x] Token-aware chunking (per page, tables as labelled chunks) and Gemini `gemini-embedding-001` embeddings (1536 dimensions) stored with pgvector
-- [ ] Vector retrieval
-- [ ] Chat with sources
+- [x] Hybrid retrieval (vector and full-text, fused by rank), merged by page
+- [x] Chat with cited answers

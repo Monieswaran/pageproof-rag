@@ -13,7 +13,9 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   // With proxy.ts present, Next buffers request bodies and cuts them at 10 MB by
   // default. PDF uploads go up to 20 MB; the API enforces the exact limit.
-  experimental: { proxyClientMaxBodySize: '21mb' },
+  // An answer can take 95 s (5 s embedding + 90 s model, in apps/api), and the
+  // proxy gives up after 30 s without a response unless told otherwise.
+  experimental: { proxyClientMaxBodySize: '21mb', proxyTimeout: 105_000 },
   // Monorepo: trace workspace deps from the repo root for the standalone build
   outputFileTracingRoot: path.join(import.meta.dirname, '../../'),
   async rewrites() {
