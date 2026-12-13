@@ -1,7 +1,8 @@
 import express, { Router, type Request } from 'express';
+import { z } from 'zod';
 import { HttpError } from '../../errors.js';
 import { requireAuth } from '../../middleware/require-auth.js';
-import { listDocuments } from './documents.repository.js';
+import { deleteDocument, listDocuments } from './documents.repository.js';
 import {
   MAX_UPLOAD_BYTES,
   parseFilename,
@@ -34,3 +35,11 @@ documentsRouter.post(
     res.status(201).json({ document });
   },
 );
+
+documentsRouter.delete('/:id', async (req, res) => {
+  // One answer for a malformed, unknown or another user's id: existence never leaks
+  const id = z.uuid().safeParse(req.params.id);
+  if (!id.success || !(await deleteDocument(userId(req), id.data)))
+    throw new HttpError(404, 'Document not found');
+  res.status(204).end();
+});
