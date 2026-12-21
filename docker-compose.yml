@@ -1,6 +1,6 @@
 # Fixed project name: every checkout of the repo shares the same containers and the
-# same pgdata volume (it was the folder name, virallens-rag, before).
-name: virallens-rag
+# same pgdata volume. A different name means a different, empty volume.
+name: pageproof-rag
 
 # Production stack. `docker compose up` also merges docker-compose.override.yml (dev,
 # hot reload); for production use: docker compose -f docker-compose.yml up --build
@@ -8,9 +8,9 @@ services:
   db:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-virallens}
+      POSTGRES_USER: ${POSTGRES_USER:-pageproof}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-virallens}
+      POSTGRES_DB: ${POSTGRES_DB:-pageproof}
     ports:
       - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
     volumes:
@@ -27,7 +27,7 @@ services:
       dockerfile: apps/api/Dockerfile
     environment:
       API_PORT: 4000
-      DATABASE_URL: postgres://${POSTGRES_USER:-virallens}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-virallens}
+      DATABASE_URL: postgres://${POSTGRES_USER:-pageproof}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-pageproof}
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
       JWT_EXPIRES_IN_SECONDS: ${JWT_EXPIRES_IN_SECONDS:-3600}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
