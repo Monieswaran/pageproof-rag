@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { DocumentLibrary } from './document-library';
 
-export const metadata: Metadata = { title: 'Documents — ViralLens' };
+export const metadata: Metadata = { title: 'Documents — PageProof' };
 
 export default function DocumentsPage() {
   return (

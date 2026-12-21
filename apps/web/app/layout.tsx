@@ -12,7 +12,7 @@ const andika = Andika({
 });
 
 export const metadata: Metadata = {
-  title: 'ViralLens — Chat With Your Documents',
+  title: 'PageProof — Chat With Your Documents',
   description: 'Upload documents and ask questions grounded in their content.',
 };
 
