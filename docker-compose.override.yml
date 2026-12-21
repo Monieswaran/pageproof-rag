@@ -8,7 +8,7 @@
 services:
   api:
     # Own tag, so the dev image never replaces the production one
-    image: virallens-rag-api-dev
+    image: pageproof-rag-api-dev
     build:
       target: base # Node + pnpm only; the source comes from the mount below
     working_dir: /repo
@@ -16,9 +16,9 @@ services:
     # supply-chain check queries the registry even when nothing is missing)
     command: >
       sh -c "(cmp -s pnpm-lock.yaml node_modules/.installed-lock
-      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @virallens/api...
+      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @pageproof/api...
       && cp pnpm-lock.yaml node_modules/.installed-lock))
-      && pnpm --filter @virallens/api dev"
+      && pnpm --filter @pageproof/api dev"
     environment:
       # Docker Desktop on Windows does not pass file events into containers: poll instead
       CHOKIDAR_USEPOLLING: 'true'
@@ -35,15 +35,15 @@ services:
     # Still no published port: reach the API through http://localhost:3000/api
 
   web:
-    image: virallens-rag-web-dev
+    image: pageproof-rag-web-dev
     build:
       target: base
     working_dir: /repo
     command: >
       sh -c "(cmp -s pnpm-lock.yaml node_modules/.installed-lock
-      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @virallens/web...
+      || (CI=true pnpm install --frozen-lockfile --store-dir /pnpm-store --filter @pageproof/web...
       && cp pnpm-lock.yaml node_modules/.installed-lock))
-      && pnpm --filter @virallens/web exec next dev --hostname 0.0.0.0"
+      && pnpm --filter @pageproof/web exec next dev --hostname 0.0.0.0"
     environment:
       NEXT_WATCH_POLL_MS: '1000' # read by next.config.ts, see the comment there
       NEXT_TELEMETRY_DISABLED: '1'

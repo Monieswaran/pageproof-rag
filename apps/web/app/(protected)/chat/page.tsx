@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { ChatPanel } from './chat-panel';
 
-export const metadata: Metadata = { title: 'Chat — ViralLens' };
+export const metadata: Metadata = { title: 'Chat — PageProof' };
 
 export default function ChatPage() {
   return (

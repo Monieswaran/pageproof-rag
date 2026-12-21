@@ -21,7 +21,7 @@ export default function Home() {
             href="/"
             className="text-lg font-bold tracking-[-0.01em] text-forest"
           >
-            ViralLens
+            PageProof
           </Link>
           <nav aria-label="Account" className="flex items-center gap-1">
             <Link

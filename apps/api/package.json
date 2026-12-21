@@ -1,5 +1,5 @@
 {
-  "name": "@virallens/api",
+  "name": "@pageproof/api",
   "private": true,
   "type": "module",
   "scripts": {

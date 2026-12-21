@@ -1,6 +1,6 @@
-# ViralLens — Chat With Your Documents (RAG)
+# PageProof — Chat With Your Documents (RAG)
 
-Take-home assignment. A pnpm monorepo:
+A RAG app for chatting with your PDFs, built in ~4 days. A pnpm monorepo:
 
 - `apps/web`: Next.js 16 (App Router), React 19, Tailwind CSS v4, TypeScript
 - `apps/api`: Express 5, Node.js, TypeScript (ESM, NodeNext), `pg` for Postgres

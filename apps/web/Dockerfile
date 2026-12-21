@@ -6,12 +6,12 @@ WORKDIR /repo
 FROM base AS build
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile --filter @virallens/web...
+RUN pnpm install --frozen-lockfile --filter @pageproof/web...
 COPY apps/web apps/web
 # Where the /api rewrite forwards to: next.config.ts rewrites are fixed at build time
 ARG API_URL=http://api:4000
 ENV API_URL=$API_URL NEXT_TELEMETRY_DISABLED=1
-RUN pnpm --filter @virallens/web build
+RUN pnpm --filter @pageproof/web build
 
 FROM node:26.15-alpine AS run
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000

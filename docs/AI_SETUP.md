@@ -25,7 +25,7 @@ Vendored in commit `c227abd`, so every session works from the same guidance.
 
 1. Features are worked from numbered GitHub issues.†
 2. The plan is reviewed before any code, and larger features are built in stages with a review after each.†
-3. One branch and pull request per feature, merged by a person (pull requests #14 to #28). The exceptions went straight to `main`: the initial scaffold and skills, and the chunking and embedding work.
+3. One branch and pull request per feature, merged by a person (pull requests #14 onward). The exceptions went straight to `main`: the initial scaffold and skills, and the chunking and embedding work.
 4. `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build` before merging. These are run locally: the repo has no CI.
 
 ## Where the AI was wrong

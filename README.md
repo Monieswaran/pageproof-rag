@@ -1,6 +1,8 @@
-# ViralLens RAG — Chat With Your Documents
+# PageProof — Chat With Your Documents
 
-A full-stack retrieval-augmented generation (RAG) app: upload documents, then ask questions answered from their content. Built as a take-home assignment for ViralLens.
+PageProof is a RAG app for chatting with your PDFs, built in ~4 days: upload documents, then ask questions answered from their content.
+
+**Why PageProof:** every answer must prove itself with a verified quote from a real page, or the app refuses.
 
 > **Status:** the project scaffold, database schema, authentication, PDF upload, page-by-page text extraction, table detection, chunking, Gemini embeddings, hybrid retrieval, cited chat answers and document deletion are complete.
 
@@ -20,7 +22,7 @@ No LangChain or prebuilt RAG templates: the RAG pipeline is written by hand. How
 ## Architecture
 
 ```
-virallens-rag/
+pageproof-rag/
 ├── apps/
 │   ├── web/          Next.js frontend (port 3000)
 │   └── api/          Express API (port 4000), talks to Postgres via `pg`
@@ -84,16 +86,16 @@ This runs the whole app from a fresh clone. Node.js and pnpm are **not** needed 
 Windows PowerShell:
 
 ```powershell
-git clone https://github.com/Monieswaran/virallens-rag.git
-cd virallens-rag
+git clone https://github.com/Monieswaran/pageproof-rag.git
+cd pageproof-rag
 Copy-Item .env.example .env
 ```
 
 macOS or Linux:
 
 ```sh
-git clone https://github.com/Monieswaran/virallens-rag.git
-cd virallens-rag
+git clone https://github.com/Monieswaran/pageproof-rag.git
+cd pageproof-rag
 cp .env.example .env
 ```
 
